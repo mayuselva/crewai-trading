@@ -1,0 +1,12 @@
+# Project settings. No code here, only values.
+# The model name lives ONLY in this file (budget: about $3 of OpenAI credit).
+
+llm:
+  model: openai/gpt-4o-mini   # cheap model. Change here, never in Python.
+  temperature: 0.2            # low = more repeatable answers
+  max_tokens: 400             # hard cap on each AI answer (protects credits)
+
+agents:
+  max_iter: 2                 # max thinking rounds per agent (allowed: 2 or 3)
+
+default_mode: mock            # mock = fake AI, free. dry_run = real AI (costs credit).

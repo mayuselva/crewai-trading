@@ -1,0 +1,5 @@
+"""Project exceptions, all in one place."""
+
+
+class ConfigError(Exception):
+    """Settings or environment are missing or invalid (for example no API key)."""

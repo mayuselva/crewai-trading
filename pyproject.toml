@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trading-crew"
+version = "0.1.0"
+description = "Learning project: a CrewAI multi-agent stock trading committee (Alpaca PAPER trading only)."
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "crewai==1.15.44",   # pinned: check THIS version's docs for API names
+    "pydantic>=2",
+    "python-dotenv>=1.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]   # so tests can import the learning scripts in levels/
+markers = ["live: needs internet or real API keys (skipped by default; run with -m live)"]
+addopts = "-m 'not live'"
+filterwarnings = ["ignore::DeprecationWarning:crewai.*"]   # noise from inside CrewAI itself
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
