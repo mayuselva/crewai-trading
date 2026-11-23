@@ -20,8 +20,8 @@
 
 | Level | Topic | Status | Notes |
 |---|---|---|---|
-| 1 | First Agent, Task, Crew | ✅ Done (waiting for approval) | `levels/level1_hello_crew.py`; mock mode via `MockLLM` (BaseLLM subclass); 10 tests pass |
-| 2 | Tools (`@tool`) | ⬜ Not started | |
+| 1 | First Agent, Task, Crew | ✅ Done (approved 2026-11-23) | `levels/level1_hello_crew.py`; mock mode via `MockLLM` (BaseLLM subclass); 10 tests pass |
+| 2 | Tools (`@tool`) | ✅ Done (approved 2026-11-23) | `tools/market_tools.py`, `safety/sanitize.py`, `levels/level2_tools.py`; news source in settings; 37 tests pass |
 | 3 | Multi-agent sequential crew + YAML | ⬜ Not started | |
 | 4 | `output_pydantic` + guardrails | ⬜ Not started | |
 | 5 | Risk Reviewer, ConditionalTask, BaseTool, paper trading | ⬜ Not started | |
@@ -31,17 +31,18 @@
 
 Status values: ⬜ Not started · 🟡 In progress · ✅ Done.
 
-**Current level:** 1
-**Waiting for user approval of:** Level 1
-**Last session summary:** 2026-11-21 — Built Level 1. Created `.venv` (Python 3.11), `pyproject.toml` (crewai==1.15.44 pinned), `.env.example`, `.gitignore`, `config/settings.yaml`, `src/trading_crew/` (settings, env, errors, llm_factory, mock_llm), `levels/level1_hello_crew.py`, tests. Mock mode works with zero tokens. No real OpenAI call made yet.
-**Next step:** After user approval, build Level 2 (tools + `safety/sanitize.py`).
+**Current level:** 3 (not started)
+**Waiting for user approval of:** _(none)_ — Level 2 approved 2026-11-23 (user tested Finnhub news)
+**Last session summary:** 2026-11-23 — Built Level 2. Merged `env.py` into `settings.py` (user agreed). Added `tools/market_tools.py` (yfinance prices + RSI/SMA50/volume in Python; news from Finnhub or yfinance, chosen by `news.source` in settings.yaml), `safety/sanitize.py` (Layer 1), `levels/level2_tools.py`. `MockLLM` can now play tool calls (`tool_steps`) and puts real tool results in its answer. `max_iter` raised 2 → 3 (analyst needs 2 tool calls + answer). 37 offline tests pass. User will add FINNHUB_API_KEY to `.env` and test themselves.
+**Next step:** After user approval, build Level 3 (multi-agent sequential crew + YAML + `@CrewBase`).
 **OpenAI tokens used so far (approx):** 0
 **Open issues / decisions:**
-- Mock mode = `MockLLM` in `src/trading_crew/mock_llm.py` (subclass of CrewAI `BaseLLM`, returns canned text from `tests/fixtures/mock_answers/`). Level 2+ will need a mock that can also "call" tools or return per-task answers.
+- User preference: test with mock only; no real OpenAI calls unless the user asks. Keep the structure simple (fewest files).
+- Mock mode = `MockLLM` in `src/trading_crew/mock_llm.py` (subclass of CrewAI `BaseLLM`). Mock still fetches REAL market data (free); only the AI is fake. Level 3 will need per-task canned answers for 4 agents.
+- Prices always from yfinance (Finnhub free plan has no price history). News source: `finnhub` (default) | `yfinance` | `none`.
 - Modes so far: `mock` (default) and `dry_run` (real AI). `paper` arrives in Level 5.
-- CrewAI telemetry/tracing is turned off by default in `trading_crew/env.py` (`OTEL_SDK_DISABLED`, `CREWAI_TRACING_ENABLED`).
-- Level 1 keeps role/goal/task text in Python on purpose (one file to learn from); it moves to YAML in Level 3.
-
+- CrewAI telemetry/tracing is turned off by default in `settings.load_env()`.
+- Level 1–2 scripts keep role/goal/task text in Python on purpose; it moves to YAML in Level 3.
 ---
 
 ## 0.1 Level Review (show this after every level, then wait for approval)

@@ -12,6 +12,9 @@ dependencies = [
     "pydantic>=2",
     "python-dotenv>=1.0",
     "pyyaml>=6.0",
+    "pandas>=2.0",
+    "yfinance>=0.2.50",        # free price history + optional news (no key)
+    "finnhub-python>=2.4",     # free company news (needs FINNHUB_API_KEY)
 ]
 
 [project.optional-dependencies]

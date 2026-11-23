@@ -7,6 +7,12 @@ llm:
   max_tokens: 400             # hard cap on each AI answer (protects credits)
 
 agents:
-  max_iter: 2                 # max thinking rounds per agent (allowed: 2 or 3)
+  max_iter: 3                 # max thinking rounds per agent (allowed: 2 or 3).
+                              # 3 because the analyst calls 2 tools, then answers.
+
+news:
+  source: finnhub             # finnhub (needs FINNHUB_API_KEY) | yfinance (no key) | none
+  max_headlines: 5            # at most 5, keeps prompts small
+  days: 3                     # only news from the last 3 days
 
 default_mode: mock            # mock = fake AI, free. dry_run = real AI (costs credit).

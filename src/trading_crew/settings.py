@@ -1,10 +1,12 @@
-"""Load config/settings.yaml once into a typed Settings object."""
+"""Load config/settings.yaml once into a typed Settings object, and load .env."""
 
+import os
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 
 import yaml
+from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -14,8 +16,16 @@ SETTINGS_FILE = PROJECT_ROOT / "config" / "settings.yaml"
 class RunMode(StrEnum):
     """How a run talks to the AI. Mock is the safe, free default."""
 
-    MOCK = "mock"  # fake AI answers, zero cost, no network
+    MOCK = "mock"  # fake AI answers, zero cost
     DRY_RUN = "dry_run"  # real AI (costs credit), never places orders
+
+
+class NewsSource(StrEnum):
+    """Where news headlines come from."""
+
+    FINNHUB = "finnhub"  # needs FINNHUB_API_KEY (free plan)
+    YFINANCE = "yfinance"  # no key needed
+    NONE = "none"  # no news
 
 
 class LLMSettings(BaseModel):
@@ -32,11 +42,20 @@ class AgentSettings(BaseModel):
     max_iter: int = Field(ge=2, le=3)  # project rule: 2 or 3 rounds only
 
 
+class NewsSettings(BaseModel):
+    """How much news to fetch."""
+
+    source: NewsSource = NewsSource.FINNHUB
+    max_headlines: int = Field(default=5, ge=0, le=5)  # small prompts save credits
+    days: int = Field(default=3, ge=1, le=7)
+
+
 class Settings(BaseModel):
     """All project settings."""
 
     llm: LLMSettings
     agents: AgentSettings
+    news: NewsSettings = NewsSettings()
     default_mode: RunMode = RunMode.MOCK
 
 
@@ -50,3 +69,13 @@ def load_settings(path: Path) -> Settings:
 def get_settings() -> Settings:
     """Return the project settings, loaded once and cached."""
     return load_settings(SETTINGS_FILE)
+
+
+def load_env() -> None:
+    """Load keys from .env and turn off CrewAI's anonymous telemetry and tracing.
+
+    Values already set in the real environment (or in .env) win over these defaults.
+    """
+    load_dotenv(PROJECT_ROOT / ".env")
+    os.environ.setdefault("OTEL_SDK_DISABLED", "true")
+    os.environ.setdefault("CREWAI_TRACING_ENABLED", "false")

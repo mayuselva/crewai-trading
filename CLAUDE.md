@@ -84,6 +84,7 @@ py -3.11 -m venv .venv; .\.venv\Scripts\Activate.ps1   # Windows: create + activ
 pip install -e ".[dev]"                          # or: uv sync
 python levels/level1_hello_crew.py               # Level 1, mock mode (free)
 python levels/level1_hello_crew.py --mode dry_run  # Level 1, real OpenAI call (tiny cost)
+python levels/level2_tools.py --ticker AAPL      # Level 2, mock AI + real market data (free)
 cp .env.example .env                             # then add keys
 python -m trading_crew run AAPL --mode mock      # free, fake AI
 python -m trading_crew run AAPL --mode dry_run   # real data + AI, no orders

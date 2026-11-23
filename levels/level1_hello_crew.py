@@ -16,10 +16,9 @@ import sys
 
 from crewai import Agent, BaseLLM, Crew, CrewOutput, Task
 
-from trading_crew.env import load_env
 from trading_crew.errors import ConfigError
 from trading_crew.llm_factory import make_llm
-from trading_crew.settings import PROJECT_ROOT, RunMode, get_settings
+from trading_crew.settings import PROJECT_ROOT, RunMode, get_settings, load_env
 
 SAMPLE_TICKER = "AAPL"
 SAMPLE_FACTS = "price 230, up 3% this week, P/E 34, new iPhone launch"

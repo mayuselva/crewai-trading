@@ -16,14 +16,19 @@ from trading_crew.settings import RunMode, get_settings
 API_KEY_ENV = "OPENAI_API_KEY"
 
 
-def make_llm(mode: RunMode, canned_answer: str = "Mock answer.") -> BaseLLM:
+def make_llm(
+    mode: RunMode, canned_answer: str = "Mock answer.", tool_steps: list[str] | None = None
+) -> BaseLLM:
     """Return a fake model in mock mode, or the real (paid) model in dry_run mode.
 
+    `canned_answer` and `tool_steps` are only used by the fake model.
     Raises ConfigError in dry_run mode when no OpenAI key is set.
     """
     llm_settings = get_settings().llm
     if mode == RunMode.MOCK:
-        return MockLLM(model=MOCK_MODEL_NAME, canned_answer=canned_answer)
+        return MockLLM(
+            model=MOCK_MODEL_NAME, canned_answer=canned_answer, tool_steps=tool_steps or []
+        )
 
     if not os.environ.get(API_KEY_ENV):
         raise ConfigError(f"{API_KEY_ENV} is not set. Add it to .env, or use --mode mock (free).")

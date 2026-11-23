@@ -3,3 +3,7 @@
 
 class ConfigError(Exception):
     """Settings or environment are missing or invalid (for example no API key)."""
+
+
+class DataError(Exception):
+    """Market data is missing, too short or invalid."""
