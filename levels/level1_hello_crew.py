@@ -18,11 +18,11 @@ from crewai import Agent, BaseLLM, Crew, CrewOutput, Task
 
 from trading_crew.errors import ConfigError
 from trading_crew.llm_factory import make_llm
-from trading_crew.settings import PROJECT_ROOT, RunMode, get_settings, load_env
+from trading_crew.mock_llm import mock_answer
+from trading_crew.settings import RunMode, get_settings, load_env
 
 SAMPLE_TICKER = "AAPL"
 SAMPLE_FACTS = "price 230, up 3% this week, P/E 34, new iPhone launch"
-MOCK_ANSWER_FILE = PROJECT_ROOT / "tests" / "fixtures" / "mock_answers" / "level1_summary.txt"
 
 
 def build_analyst(llm: BaseLLM, verbose: bool = True) -> Agent:
@@ -70,8 +70,7 @@ def build_crew(llm: BaseLLM, verbose: bool = True) -> Crew:
 
 def run(mode: RunMode, verbose: bool = True) -> CrewOutput:
     """Build the crew for the chosen mode and run it once on the sample facts."""
-    canned = MOCK_ANSWER_FILE.read_text(encoding="utf-8") if mode == RunMode.MOCK else ""
-    crew = build_crew(make_llm(mode, canned_answer=canned), verbose)
+    crew = build_crew(make_llm(mode, canned_answer=mock_answer("level1_summary")), verbose)
     # Learning note: kickoff() starts the crew. `inputs` fill the {placeholders}.
     return crew.kickoff(inputs={"ticker": SAMPLE_TICKER, "facts": SAMPLE_FACTS})
 

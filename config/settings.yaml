@@ -5,6 +5,8 @@ llm:
   model: openai/gpt-4o-mini   # cheap model. Change here, never in Python.
   temperature: 0.2            # low = more repeatable answers
   max_tokens: 400             # hard cap on each AI answer (protects credits)
+  agent_models:               # optional: give one agent a different model (one line change)
+    judge: openai/gpt-4o-mini # same cheap model for now; could be stronger later
 
 agents:
   max_iter: 3                 # max thinking rounds per agent (allowed: 2 or 3).

@@ -19,11 +19,14 @@ from crewai import Agent, BaseLLM, Crew, CrewOutput, Task
 
 from trading_crew.errors import ConfigError, DataError
 from trading_crew.llm_factory import make_llm
-from trading_crew.mock_llm import tool_call_step
+from trading_crew.mock_llm import mock_answer
 from trading_crew.settings import RunMode, get_settings, load_env
-from trading_crew.tools.market_tools import get_price_summary, get_recent_news, validate_ticker
-
-MOCK_ANSWER = "Fact sheet (mock mode: raw tool results below, no AI was used)."
+from trading_crew.tools.market_tools import (
+    get_price_summary,
+    get_recent_news,
+    market_tool_mock_steps,
+    validate_ticker,
+)
 
 
 def build_analyst(llm: BaseLLM, verbose: bool = True) -> Agent:
@@ -68,18 +71,12 @@ def build_crew(llm: BaseLLM, verbose: bool = True) -> Crew:
     return Crew(agents=[analyst], tasks=[build_fact_sheet_task(analyst)], verbose=verbose)
 
 
-def mock_tool_steps(ticker: str) -> list[str]:
-    """The tool calls the fake AI makes, in the same order a real AI is asked to."""
-    return [
-        tool_call_step("get_price_summary", {"ticker": ticker}),
-        tool_call_step("get_recent_news", {"ticker": ticker}),
-    ]
-
-
 def run(mode: RunMode, ticker: str, verbose: bool = True) -> CrewOutput:
     """Build the crew for the chosen mode and run it once for one ticker."""
     ticker = validate_ticker(ticker)
-    llm = make_llm(mode, canned_answer=MOCK_ANSWER, tool_steps=mock_tool_steps(ticker))
+    llm = make_llm(
+        mode, canned_answer=mock_answer("data_analyst"), tool_steps=market_tool_mock_steps(ticker)
+    )
     return build_crew(llm, verbose).kickoff(inputs={"ticker": ticker})
 
 

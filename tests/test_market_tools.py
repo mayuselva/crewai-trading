@@ -43,6 +43,19 @@ def test_price_summary_has_exact_numbers(price_history: pd.DataFrame) -> None:
     )
 
 
+def test_unfinished_last_row_is_ignored(price_history: pd.DataFrame) -> None:
+    # yfinance sometimes adds today's row with a missing Close (NaN)
+    unfinished = pd.DataFrame({"Close": [float("nan")], "Volume": [500]})
+    summary = summarize_prices("AAPL", pd.concat([price_history, unfinished]))
+    assert "nan" not in summary
+    assert summary.startswith("AAPL price 159.00")  # last complete day
+
+
+def test_zero_volume_history_is_rejected(price_history: pd.DataFrame) -> None:
+    with pytest.raises(DataError):
+        summarize_prices("AAPL", price_history.assign(Volume=0))  # 0/0 is not a number
+
+
 def test_too_little_price_history_raises(price_history: pd.DataFrame) -> None:
     with pytest.raises(DataError):
         summarize_prices("AAPL", price_history.tail(30))

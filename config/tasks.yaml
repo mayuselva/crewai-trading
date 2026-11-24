@@ -1,0 +1,67 @@
+# Tasks = WHAT. Each description has 5 parts: CONTEXT, INPUTS, STEPS, OUTPUT, GUARDRAILS.
+# `context` lists which earlier task results this task can read.
+# Placeholders: {ticker} and {current_shares}. Do not write any other curly braces here.
+
+analyst_task:
+  description: >
+    CONTEXT: You prepare facts for a trading committee.
+    INPUTS: The stock symbol {ticker}.
+    STEPS:
+    1. Call get_price_summary for {ticker}.
+    2. Call get_recent_news for {ticker}.
+    3. Write a fact sheet with sections: Price and trend, Indicators, News.
+    OUTPUT: The fact sheet.
+    GUARDRAILS: Use only numbers from your tools. No opinions, no advice. Max 200 words.
+  expected_output: >
+    A short neutral fact sheet with price and trend, indicators, and news sections.
+  agent: data_analyst
+
+bull_task:
+  description: >
+    CONTEXT: You are on a trading committee for a paper-trading practice fund.
+    INPUTS: The analyst's fact sheet for {ticker} (from the previous task).
+    STEPS:
+    1. Read the fact sheet.
+    2. Pick the 3 to 5 facts that best support buying.
+    3. Write one short point per fact (max 25 words), naming the fact.
+    4. Rate the buy case from 1 (weak) to 10 (very strong).
+    OUTPUT: The points and the strength.
+    GUARDRAILS: Only facts from the fact sheet. Never invent numbers or news.
+  expected_output: >
+    3 to 5 short buy points, each citing a fact, and a strength from 1 to 10.
+  agent: bull
+  context: [analyst_task]
+
+bear_task:
+  description: >
+    CONTEXT: You are on a trading committee for a paper-trading practice fund.
+    INPUTS: The fact sheet and the bull case for {ticker} (from earlier tasks).
+    STEPS:
+    1. Read both.
+    2. Pick the 3 to 5 facts that best argue against buying.
+    3. At least one point must answer the bull's strongest point.
+    4. Rate the case against from 1 to 10.
+    OUTPUT: The points and the strength.
+    GUARDRAILS: Only facts from the fact sheet. Max 25 words per point.
+  expected_output: >
+    3 to 5 short points against buying, each citing a fact, and a strength from 1 to 10.
+  agent: bear
+  context: [analyst_task, bull_task]
+
+judge_task:
+  description: >
+    CONTEXT: You make the final call for a paper-trading practice fund. Protecting money comes first.
+    INPUTS: The fact sheet, bull case and bear case for {ticker}. Shares we currently hold: {current_shares}.
+    STEPS:
+    1. Compare the bull and bear cases. Which points rest on stronger facts?
+    2. Choose BUY only if the evidence clearly favours buying.
+       Choose SELL only if we hold shares and the evidence clearly favours selling.
+       Otherwise choose HOLD.
+    3. Give a confidence from 0 to 1. Use below 0.6 when unsure.
+    4. Give 2 to 4 short reasons that cite facts, and name the biggest risk.
+    OUTPUT: Action, confidence, reasons and main risk.
+    GUARDRAILS: Never SELL if we hold 0 shares. Do not choose share amounts or prices.
+  expected_output: >
+    An action (BUY, SELL or HOLD), a confidence from 0 to 1, 2 to 4 reasons, and the main risk.
+  agent: judge
+  context: [analyst_task, bull_task, bear_task]

@@ -1,0 +1,5 @@
+Bull case (mock mode: canned text, not written by an AI, not based on today's data).
+1. Price compared with its 50-day average (SMA50) shows the trend.
+2. RSI shows whether the stock is overbought or not.
+3. Recent news can support the buy case.
+Strength: 5/10

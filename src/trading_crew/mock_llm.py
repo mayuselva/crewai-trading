@@ -18,8 +18,18 @@ from typing import Any
 from crewai import BaseLLM
 from pydantic import PrivateAttr
 
+from trading_crew.settings import PROJECT_ROOT
+
 MOCK_MODEL_NAME = "mock/canned-answers"
+MOCK_ANSWERS_DIR = PROJECT_ROOT / "tests" / "fixtures" / "mock_answers"
+DEFAULT_MOCK_ANSWER = "Mock answer."
 _OBSERVATION = re.compile(r"Observation:\s*(.*)", re.DOTALL)
+
+
+def mock_answer(name: str) -> str:
+    """Canned answer saved in tests/fixtures/mock_answers/<name>.txt (or a default)."""
+    path = MOCK_ANSWERS_DIR / f"{name}.txt"
+    return path.read_text(encoding="utf-8").strip() if path.exists() else DEFAULT_MOCK_ANSWER
 
 
 def tool_call_step(tool_name: str, arguments: dict[str, Any]) -> str:
@@ -38,7 +48,7 @@ class MockLLM(BaseLLM):
     so the final text shows real data even though no AI wrote it.
     """
 
-    canned_answer: str = "Mock answer."
+    canned_answer: str = DEFAULT_MOCK_ANSWER
     tool_steps: list[str] = []
     _prompts: list[Any] = PrivateAttr(default_factory=list)
 
@@ -64,6 +74,13 @@ class MockLLM(BaseLLM):
             f"Thought: I now know the final answer\nFinal Answer: {self.canned_answer}\n\n{results}"
         )
 
+    def get_input_tokens_count(
+        self, messages: Any, tools: Any = None, response_model: Any = None
+    ) -> int:
+        """Rough size of a prompt (4 characters per token). Overridden only to skip
+        CrewAI's 'approximate count' warning: the fake model costs nothing anyway."""
+        return (len(str(messages)) + 3) // 4
+
     @property
     def prompts(self) -> list[Any]:
         """Every prompt this fake model received, oldest first."""
@@ -71,8 +88,13 @@ class MockLLM(BaseLLM):
 
 
 def _tool_results(messages: Any) -> list[str]:
-    """Find the 'Observation:' tool results CrewAI added to the chat."""
+    """Find the 'Observation:' tool results CrewAI added to the chat.
+
+    Only the agent's own (assistant) messages count: CrewAI's instructions also
+    contain the word 'Observation:' as an example of the format.
+    """
     if not isinstance(messages, list):
         return []
-    found = (_OBSERVATION.search(str(m.get("content", ""))) for m in messages)
+    own_messages = [m for m in messages if m.get("role") == "assistant"]
+    found = (_OBSERVATION.search(str(m.get("content", ""))) for m in own_messages)
     return [match.group(1).strip() for match in found if match]

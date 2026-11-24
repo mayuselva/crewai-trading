@@ -1,0 +1,7 @@
+Decision (mock mode: canned text, not written by an AI).
+Action: HOLD
+Confidence: 0.5
+Reasons:
+1. The bull and bear cases are equally strong (5/10 each).
+2. When evidence is mixed, the fund chooses HOLD.
+Main risk: missing a rise while we wait.

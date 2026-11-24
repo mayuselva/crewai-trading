@@ -34,6 +34,7 @@ class LLMSettings(BaseModel):
     model: str
     temperature: float = Field(ge=0, le=1)
     max_tokens: int = Field(gt=0, le=2000)  # every LLM must have a cap
+    agent_models: dict[str, str] = {}  # optional per-agent model, e.g. judge: a stronger one
 
 
 class AgentSettings(BaseModel):
