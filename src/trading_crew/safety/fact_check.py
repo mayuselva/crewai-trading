@@ -8,15 +8,17 @@ so no prompt can talk its way around them.
 import re
 from collections.abc import Iterable
 
+from trading_crew.safety.limits import ALLOWED_SYMBOLS
+
 # Numbers that are always fine: the 0-10 rating scale and the indicator names
 # (1-day, RSI 14, 20-day, 50-day, RSI scale 100).
 ALWAYS_ALLOWED: tuple[float, ...] = (*range(0, 11), 14, 20, 50, 100)
 RELATIVE_TOLERANCE = 0.01  # 1%: allows rounding like 349.08 -> 349.1
 ABSOLUTE_TOLERANCE = 0.5  # allows rounding small numbers like 1.9% -> 2%
 
-# Stocks the AI must not bring into a decision about another stock.
-# (Level 5 replaces this with the official whitelist in safety/limits.py.)
-KNOWN_SYMBOLS = frozenset({"AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "GOOG", "SPY", "TSLA", "META"})
+# Stocks the AI must not bring into a decision about another stock:
+# the official whitelist plus a few other well-known symbols.
+KNOWN_SYMBOLS = ALLOWED_SYMBOLS | {"GOOG", "TSLA", "META"}
 
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _WORD = re.compile(r"\b[A-Z]{1,5}\b")

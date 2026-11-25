@@ -7,3 +7,7 @@ class ConfigError(Exception):
 
 class DataError(Exception):
     """Market data is missing, too short or invalid."""
+
+
+class BrokerError(Exception):
+    """The broker refused a request or could not be reached."""

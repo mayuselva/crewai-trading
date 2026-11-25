@@ -83,3 +83,55 @@ class Decision(BaseModel):
             reasons=[reason],
             main_risk="No safe decision could be made, so we do nothing.",
         )
+
+
+class RiskReview(BaseModel):
+    """The risk reviewer's verdict. It can only veto: it never turns a HOLD into a trade."""
+
+    approved: bool = Field(description="true only if the risk tool found no problems")
+    issues: list[str] = Field(default_factory=list, max_length=5, description="Problems found")
+    feedback_for_judge: str = Field(default="", description="One short sentence")
+
+
+class Account(BaseModel):
+    """The broker account numbers the risk rules need."""
+
+    equity: float  # cash + value of all shares
+    cash: float
+    last_equity: float  # equity at the end of the last trading day (for today's loss)
+
+
+class OrderPlan(BaseModel):
+    """An order Python wants to place. Every field is set by Python, never by the AI."""
+
+    ticker: str
+    action: Action
+    quantity: int = Field(ge=0)  # whole shares only; 0 means "no room to trade"
+    price: float = Field(gt=0)  # latest price, used to estimate the order value
+    confidence: float = Field(ge=0, le=1)  # the judge's confidence
+    client_order_id: str  # TICKER-YYYYMMDD: at most one order per stock per day
+
+    @property
+    def estimated_value(self) -> float:
+        """About how many dollars this order moves."""
+        return self.quantity * self.price
+
+    def as_text(self) -> str:
+        """One short line, e.g. 'BUY 7 AAPL at about $270.00 (about $1,890.00)'."""
+        return (
+            f"{self.action.value} {self.quantity} {self.ticker} at about ${self.price:,.2f} "
+            f"(about ${self.estimated_value:,.2f})"
+        )
+
+
+class OrderResult(BaseModel):
+    """What happened at the order gate."""
+
+    placed: bool
+    reason: str
+    order_id: str | None = None
+
+    @classmethod
+    def blocked(cls, reason: str) -> "OrderResult":
+        """No order was placed, and why."""
+        return cls(placed=False, reason=reason)

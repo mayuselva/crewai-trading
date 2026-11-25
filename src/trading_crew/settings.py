@@ -16,8 +16,9 @@ SETTINGS_FILE = PROJECT_ROOT / "config" / "settings.yaml"
 class RunMode(StrEnum):
     """How a run talks to the AI. Mock is the safe, free default."""
 
-    MOCK = "mock"  # fake AI answers, zero cost
-    DRY_RUN = "dry_run"  # real AI (costs credit), never places orders
+    MOCK = "mock"  # fake AI answers + fake in-memory broker, zero cost
+    DRY_RUN = "dry_run"  # real AI (costs credit), fake broker, never places orders
+    PAPER = "paper"  # real AI + Alpaca PAPER account (fake money), asks YES before orders
 
 
 class NewsSource(StrEnum):
@@ -51,12 +52,24 @@ class NewsSettings(BaseModel):
     days: int = Field(default=3, ge=1, le=7)
 
 
+class RiskSettings(BaseModel):
+    """Optional risk limits. They can only make safety/limits.py STRICTER, never looser."""
+
+    max_position_pct: float | None = Field(default=None, gt=0, le=1)
+    max_order_value: float | None = Field(default=None, gt=0)
+    max_trades_per_day: int | None = Field(default=None, ge=0)
+    # The ONE setting that may loosen a rule (user's explicit request, 2026-11-25, for testing):
+    # false = allow orders while the US market is closed (Alpaca queues them until it opens).
+    require_market_open: bool = True
+
+
 class Settings(BaseModel):
     """All project settings."""
 
     llm: LLMSettings
     agents: AgentSettings
     news: NewsSettings = NewsSettings()
+    risk: RiskSettings = RiskSettings()
     default_mode: RunMode = RunMode.MOCK
 
 

@@ -72,3 +72,21 @@ judge_task:
     An action (BUY, SELL or HOLD), a confidence from 0 to 1, 2 to 4 reasons, and the main risk.
   agent: judge
   context: [analyst_task, bull_task, bear_task]
+
+# Runs ONLY when the judge says BUY or SELL (a ConditionalTask in crew.py). HOLD = skipped.
+risk_review_task:
+  description: >
+    CONTEXT: You are the last check before a paper-trading order for {ticker}. Avoiding mistakes comes first.
+    INPUTS: The fact sheet and the judge's decision (from earlier tasks). Shares we currently hold: {current_shares}.
+    STEPS:
+    1. Call check_risk_rules with the judge's action and confidence.
+    2. Check that the judge's reasons match the fact sheet.
+    3. Approve only if the tool says No problems and the reasons match the facts.
+       Otherwise reject, and list the problems.
+    OUTPUT: approved, issues and one sentence of feedback for the judge, in the required format.
+    GUARDRAILS: You can only approve or reject. Never change the action.
+    No share amounts, no prices to trade at, no other stocks.
+  expected_output: >
+    approved (true or false), a list of issues (empty if none) and short feedback for the judge.
+  agent: risk_reviewer
+  context: [analyst_task, judge_task]

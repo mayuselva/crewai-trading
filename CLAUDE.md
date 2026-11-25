@@ -86,11 +86,15 @@ python levels/level1_hello_crew.py               # Level 1, mock mode (free)
 python levels/level1_hello_crew.py --mode dry_run  # Level 1, real OpenAI call (tiny cost)
 python levels/level2_tools.py --ticker AAPL      # Level 2, mock AI + real market data (free)
 cp .env.example .env                             # then add keys
-python -m trading_crew run AAPL --mode mock      # free, fake AI
+python -m trading_crew run AAPL --mode mock      # free: fake AI + fake in-memory broker
+python -m trading_crew run AAPL --mock-buy       # free: fake judge says BUY, practise the order steps
 python -m trading_crew run AAPL --mode dry_run   # real data + AI, no orders
-python -m trading_crew run AAPL --mode paper     # pretend orders on Alpaca
+python -m trading_crew run AAPL --mode paper     # real AI + Alpaca paper (asks YES)
+python -m trading_crew run AAPL --mode paper --mock-buy  # FAKE AI says BUY + Alpaca paper (demo, asks YES)
+python -m trading_crew kill                      # kill switch ON (blocks all orders)
+python -m trading_crew unkill                    # kill switch OFF (asks YES)
 pytest                                           # all tests (offline, free)
-pytest -m live                                   # manual check of Alpaca keys
+pytest -m live -s                                # manual check of Alpaca keys (reads only)
 ```
 (Commands appear as the levels are built. Update this section if they change.)
 

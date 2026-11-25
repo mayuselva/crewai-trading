@@ -17,4 +17,14 @@ news:
   max_headlines: 5            # at most 5, keeps prompts small
   days: 3                     # only news from the last 3 days
 
-default_mode: mock            # mock = fake AI, free. dry_run = real AI (costs credit).
+risk:                         # optional. Can only make the hard limits in safety/limits.py
+                              # STRICTER: the code uses the smaller of the two.
+  max_position_pct: 0.10      # max 10% of the account in one stock (hard limit 10%)
+  max_order_value: 2000       # max dollars per order (hard limit 5000): small practice orders
+  max_trades_per_day: 3       # (hard limit 3)
+  require_market_open: false   # true = safe default: no orders while the US market is closed.
+                              # false = FOR TESTING ONLY: Alpaca keeps the order and fills it
+                              # when the market opens (the price may be different by then).
+
+default_mode: mock            # mock = fake AI, free. dry_run = real AI (costs credit), no orders.
+                              # paper = real AI + Alpaca paper account (asks YES before any order).

@@ -1,0 +1,1 @@
+{"action": "BUY", "confidence": 0.7, "reasons": ["Mock reason: the price is above its 50-day average.", "Mock reason: the fake judge says BUY so you can practise the order steps for free."], "main_risk": "Mock risk: the price can fall after we buy."}

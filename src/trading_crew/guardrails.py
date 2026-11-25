@@ -21,14 +21,14 @@ from typing import Any, TypeVar
 from crewai import TaskOutput
 from pydantic import BaseModel, ValidationError
 
-from trading_crew.models import Action, Case, Decision, FactSheet, PriceFacts
+from trading_crew.models import Action, Case, Decision, FactSheet, PriceFacts, RiskReview
 from trading_crew.safety.fact_check import banned_content, numbers_in, unknown_numbers
+from trading_crew.safety.limits import MIN_CONFIDENCE_TO_TRADE
 from trading_crew.tools.market_tools import price_facts, recent_headlines
 
 logger = logging.getLogger(__name__)
 
 MAX_RETRIES = 1  # project rule: at most one paid retry per task
-MIN_CONFIDENCE_TO_TRADE = 0.6
 
 Guardrail = Callable[[TaskOutput], tuple[bool, Any]]
 Model = TypeVar("Model", bound=BaseModel)
@@ -160,5 +160,20 @@ def decision_guardrail(ticker: str, current_shares: int) -> Guardrail:
                 decision, f"Changed to HOLD: confidence was below {MIN_CONFIDENCE_TO_TRADE}."
             )
         return True, decision
+
+    return check
+
+
+def review_guardrail() -> Guardrail:
+    """Check the risk reviewer's verdict has the right shape.
+
+    No fact check here: the reviewer can only veto, and Python checks every rule again.
+    """
+
+    def check(output: TaskOutput) -> tuple[bool, Any]:
+        review = parse_output(output, RiskReview)
+        if review is None:
+            return False, "Return approved (true or false), issues and feedback in the JSON format."
+        return True, review
 
     return check
