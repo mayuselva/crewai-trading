@@ -14,6 +14,7 @@ import math
 import os
 import re
 from datetime import date, timedelta
+from functools import lru_cache
 
 import finnhub
 import pandas as pd
@@ -22,6 +23,7 @@ from crewai.tools import tool
 
 from trading_crew.errors import DataError
 from trading_crew.mock_llm import tool_call_step
+from trading_crew.models import PriceFacts
 from trading_crew.safety.sanitize import NO_NEWS, sanitize_headlines, wrap_news
 from trading_crew.settings import NewsSource, get_settings
 
@@ -45,6 +47,7 @@ def validate_ticker(ticker: str) -> str:
 # ---------- Prices ----------
 
 
+@lru_cache(maxsize=16)  # fetch once per run: the tool and the guardrails both need it
 def fetch_price_history(ticker: str) -> pd.DataFrame:
     """Download daily prices (Close, Volume) from yfinance. Free, no key."""
     return yf.Ticker(ticker).history(period=HISTORY_PERIOD)
@@ -60,32 +63,38 @@ def rsi(close: pd.Series, days: int = RSI_DAYS) -> float:
     return 100 - 100 / (1 + avg_gain / avg_loss)
 
 
-def summarize_prices(ticker: str, history: pd.DataFrame) -> str:
-    """Turn price history into one short line of exact numbers."""
+def compute_price_facts(history: pd.DataFrame) -> PriceFacts:
+    """Turn price history into exact, rounded numbers. Raises DataError if it can't."""
     # yfinance can return an unfinished last row (missing Close) while the market is
     # open or just after it closes. Drop incomplete rows so we never report "nan".
     history = history.dropna(subset=["Close", "Volume"])
     if len(history) <= SMA_DAYS:
-        raise DataError(f"Need more than {SMA_DAYS} days of prices for {ticker}")
+        raise DataError(f"Need more than {SMA_DAYS} days of prices")
     close, volume = history["Close"], history["Volume"]
     price = close.iloc[-1]
-    change_1d = (price / close.iloc[-2] - 1) * 100
-    change_20d = (price / close.iloc[-1 - TREND_DAYS] - 1) * 100
-    sma50 = close.iloc[-SMA_DAYS:].mean()
-    volume_ratio = volume.iloc[-1] / volume.iloc[-1 - TREND_DAYS : -1].mean()
-    if not all(math.isfinite(v) for v in (price, change_1d, change_20d, sma50, volume_ratio)):
-        raise DataError(f"Price data for {ticker} has invalid values")
-    return (
-        f"{ticker} price {price:.2f} | 1d {change_1d:+.1f}% | 20d {change_20d:+.1f}% | "
-        f"SMA50 {sma50:.2f} | RSI14 {rsi(close):.0f} | volume {volume_ratio:.1f}x normal"
-    )
+    values = {
+        "price": round(price, 2),
+        "change_1d_pct": round((price / close.iloc[-2] - 1) * 100, 1),
+        "change_20d_pct": round((price / close.iloc[-1 - TREND_DAYS] - 1) * 100, 1),
+        "sma50": round(close.iloc[-SMA_DAYS:].mean(), 2),
+        "rsi14": round(rsi(close)),
+        "volume_ratio": round(volume.iloc[-1] / volume.iloc[-1 - TREND_DAYS : -1].mean(), 1),
+    }
+    if not all(math.isfinite(v) for v in values.values()):
+        raise DataError("Price data has invalid values")
+    return PriceFacts(**values)
+
+
+def price_facts(ticker: str) -> PriceFacts:
+    """Exact price facts for a ticker (data fetched once per run)."""
+    return compute_price_facts(fetch_price_history(validate_ticker(ticker)))
 
 
 def price_summary_text(ticker: str) -> str:
     """Price summary for a ticker. Never raises: on any problem it says data is missing."""
     try:
         ticker = validate_ticker(ticker)
-        return summarize_prices(ticker, fetch_price_history(ticker))
+        return price_facts(ticker).as_text(ticker)
     # Any failure (bad ticker, network, odd data from yfinance) must not crash the run.
     except Exception:
         logger.exception("Price data failed for %r", ticker)
@@ -114,8 +123,10 @@ def _yfinance_headlines(ticker: str) -> list[str]:
     return [item.get("content", {}).get("title", "") for item in yf.Ticker(ticker).news]
 
 
+@lru_cache(maxsize=16)  # fetch once per run: the tool and the guardrails both need it
 def fetch_headlines(ticker: str) -> list[str]:
-    """Raw (untrusted) headlines from the news source chosen in settings.yaml."""
+    """Raw (untrusted) headlines from the news source chosen in settings.yaml.
+    The cached list is shared, so callers must not change it."""
     news = get_settings().news
     if news.source == NewsSource.FINNHUB:
         return _finnhub_headlines(ticker, news.days)
@@ -124,12 +135,16 @@ def fetch_headlines(ticker: str) -> list[str]:
     return []
 
 
+def recent_headlines(ticker: str) -> list[str]:
+    """Clean (sanitized) headlines for a ticker, at most `news.max_headlines`."""
+    raw = fetch_headlines(validate_ticker(ticker))
+    return sanitize_headlines(raw, get_settings().news.max_headlines)
+
+
 def news_text(ticker: str) -> str:
     """Sanitized headlines inside NEWS markers. Never raises: on a problem, no news."""
     try:
-        ticker = validate_ticker(ticker)
-        raw = fetch_headlines(ticker)
-        return wrap_news(sanitize_headlines(raw, get_settings().news.max_headlines))
+        return wrap_news(recent_headlines(ticker))
     # Any failure (network, API limit, odd data) means "no news", never a crash.
     except Exception:
         logger.exception("News failed for %r", ticker)

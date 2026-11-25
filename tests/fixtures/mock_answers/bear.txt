@@ -1,5 +1,1 @@
-Bear case (mock mode: canned text, not written by an AI, not based on today's data).
-1. A short-term price move can reverse quickly.
-2. Volume far from normal can mean nervous trading.
-3. Answer to the bull: one month of trend is not proof of a lasting rise.
-Strength: 5/10
+{"points": ["Mock point: a short-term price move can reverse quickly.", "Mock point: volume far from normal can mean nervous trading.", "Mock point, answer to the bull: one month of trend is not proof of a lasting rise."], "strength": 5}

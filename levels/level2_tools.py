@@ -75,7 +75,9 @@ def run(mode: RunMode, ticker: str, verbose: bool = True) -> CrewOutput:
     """Build the crew for the chosen mode and run it once for one ticker."""
     ticker = validate_ticker(ticker)
     llm = make_llm(
-        mode, canned_answer=mock_answer("data_analyst"), tool_steps=market_tool_mock_steps(ticker)
+        mode,
+        canned_answer=mock_answer("level2_fact_sheet"),
+        tool_steps=market_tool_mock_steps(ticker),
     )
     return build_crew(llm, verbose).kickoff(inputs={"ticker": ticker})
 

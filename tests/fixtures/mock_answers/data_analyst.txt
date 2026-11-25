@@ -1,1 +1,1 @@
-Fact sheet (mock mode: raw tool results below, no AI was used).
+{"summary": "Mock mode: no AI wrote this summary. The numbers and headlines in this fact sheet come straight from the tools."}

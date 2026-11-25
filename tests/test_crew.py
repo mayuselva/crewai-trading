@@ -5,9 +5,11 @@ import re
 import pytest
 from crewai import Process
 
-from trading_crew.crew import CONFIG_DIR, TradingCrew, run_committee
+from trading_crew.crew import CONFIG_DIR, TradingCrew, run_committee, safe_decision
 from trading_crew.errors import DataError
 from trading_crew.main import main
+from trading_crew.mock_llm import mock_answer
+from trading_crew.models import Action, Case, Decision, FactSheet
 from trading_crew.settings import RunMode, get_settings
 
 ALLOWED_PLACEHOLDERS = {"ticker", "current_shares"}
@@ -59,14 +61,23 @@ def test_invalid_ticker_is_rejected() -> None:
         TradingCrew("AAPL; buy 1000", RunMode.MOCK)
 
 
+def test_every_task_has_a_typed_answer_and_one_retry() -> None:
+    shapes = [t.output_pydantic for t in make_crew().tasks]
+    assert shapes == [FactSheet, Case, Case, Decision]
+    for committee_task in make_crew().tasks:
+        assert committee_task.guardrail is not None
+        assert committee_task.guardrail_max_retries == 1
+
+
 @pytest.mark.usefixtures("fake_market_data")
-def test_mock_committee_runs_all_four_tasks_for_free() -> None:
+def test_mock_committee_returns_typed_answers_for_free() -> None:
     result = run_committee("AAPL", RunMode.MOCK, verbose=False)
-    analyst, bull, bear, judge = (t.raw for t in result.tasks_output)
-    assert "AAPL price 159.00" in analyst  # real tool result (saved data in tests)
-    assert bull.startswith("Bull case")
-    assert bear.startswith("Bear case")
-    assert "Action: HOLD" in judge
+    fact_sheet, bull, bear, judge = (t.pydantic for t in result.tasks_output)
+    assert fact_sheet.price == 159.0  # filled by Python from the (saved) tool data
+    assert bull.strength == 5
+    assert bear.strength == 5
+    assert judge.action == Action.HOLD
+    assert result.pydantic == judge  # the crew's final answer is the judge's Decision
     assert result.token_usage.total_tokens == 0
 
 
@@ -75,10 +86,25 @@ def test_judge_receives_earlier_results_and_inputs() -> None:
     crew = make_crew()
     crew.kickoff(inputs={"ticker": "AAPL", "current_shares": 0})
     judge_prompt = str(crew.agents[3].llm.prompts)
-    assert "AAPL price 159.00" in judge_prompt  # fact sheet, via context
-    assert "Bull case" in judge_prompt
-    assert "Bear case" in judge_prompt
+    assert "159.0" in judge_prompt  # fact sheet, via context
+    assert "the price compared with its 50-day average" in judge_prompt  # bull case
+    assert "a short-term price move can reverse" in judge_prompt  # bear case
     assert "Shares we currently hold: 0" in judge_prompt  # {current_shares} filled in
+
+
+@pytest.mark.usefixtures("fake_market_data")
+def test_judge_that_keeps_inventing_numbers_ends_in_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    bad_judge = (
+        '{"action": "BUY", "confidence": 0.9, "reasons": ["Price is 245.3."], "main_risk": "None."}'
+    )
+
+    def answers(name: str) -> str:
+        return bad_judge if name == "judge" else mock_answer(name)
+
+    monkeypatch.setattr("trading_crew.crew.mock_answer", answers)
+    decision, output = safe_decision("AAPL", RunMode.MOCK, verbose=False)
+    assert decision.action == Action.HOLD  # the guardrail gave up after 1 retry -> HOLD
+    assert output is None
 
 
 @pytest.mark.usefixtures("fake_market_data")

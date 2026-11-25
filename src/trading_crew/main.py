@@ -2,7 +2,7 @@
 
 import argparse
 
-from trading_crew.crew import run_committee
+from trading_crew.crew import safe_decision
 from trading_crew.errors import ConfigError, DataError
 from trading_crew.settings import RunMode, get_settings, load_env
 
@@ -29,12 +29,24 @@ def main(argv: list[str] | None = None) -> int:
     load_env()
     args = build_parser().parse_args(argv)
     try:
-        result = run_committee(args.ticker, args.mode, verbose=not args.quiet)
+        decision, output = safe_decision(args.ticker, args.mode, verbose=not args.quiet)
     except (ConfigError, DataError) as error:
         print(f"Problem: {error}")
         return 1
 
-    for task_output in result.tasks_output:
-        print(f"\n===== {task_output.agent.strip()} =====\n{task_output.raw}")
-    print(f"\nTokens used: {result.token_usage.total_tokens} (mode: {args.mode.value})")
+    if output is not None:
+        for task_output in output.tasks_output:
+            text = (
+                task_output.pydantic.model_dump_json(indent=2)
+                if task_output.pydantic
+                else task_output.raw
+            )
+            print(f"\n===== {task_output.agent.strip()} =====\n{text}")
+        print(f"\nTokens used: {output.token_usage.total_tokens} (mode: {args.mode.value})")
+
+    print("\n===== FINAL DECISION (a suggestion only, nothing is traded) =====")
+    print(f"Action: {decision.action.value}   Confidence: {decision.confidence:.2f}")
+    for reason in decision.reasons:
+        print(f"- {reason}")
+    print(f"Main risk: {decision.main_risk}")
     return 0

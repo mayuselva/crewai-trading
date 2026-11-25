@@ -1,5 +1,6 @@
 # Tasks = WHAT. Each description has 5 parts: CONTEXT, INPUTS, STEPS, OUTPUT, GUARDRAILS.
 # `context` lists which earlier task results this task can read.
+# The answer format (JSON fields) is added by CrewAI from output_pydantic in crew.py.
 # Placeholders: {ticker} and {current_shares}. Do not write any other curly braces here.
 
 analyst_task:
@@ -9,11 +10,14 @@ analyst_task:
     STEPS:
     1. Call get_price_summary for {ticker}.
     2. Call get_recent_news for {ticker}.
-    3. Write a fact sheet with sections: Price and trend, Indicators, News.
-    OUTPUT: The fact sheet.
-    GUARDRAILS: Use only numbers from your tools. No opinions, no advice. Max 200 words.
+    3. Copy the numbers from get_price_summary into the matching fields.
+    4. Copy up to 5 headlines.
+    5. Write a summary of 2 to 3 neutral sentences.
+    OUTPUT: The fact sheet in the required format.
+    GUARDRAILS: Use only numbers from your tools. No opinions, no advice.
+    No share amounts, no prices to trade at, no other stocks.
   expected_output: >
-    A short neutral fact sheet with price and trend, indicators, and news sections.
+    A neutral fact sheet: the price numbers, up to 5 headlines and a short summary.
   agent: data_analyst
 
 bull_task:
@@ -25,8 +29,9 @@ bull_task:
     2. Pick the 3 to 5 facts that best support buying.
     3. Write one short point per fact (max 25 words), naming the fact.
     4. Rate the buy case from 1 (weak) to 10 (very strong).
-    OUTPUT: The points and the strength.
-    GUARDRAILS: Only facts from the fact sheet. Never invent numbers or news.
+    OUTPUT: The points and the strength in the required format.
+    GUARDRAILS: Only facts and numbers from the fact sheet. Never invent numbers or news.
+    No share amounts, no prices to trade at, no other stocks.
   expected_output: >
     3 to 5 short buy points, each citing a fact, and a strength from 1 to 10.
   agent: bull
@@ -41,8 +46,9 @@ bear_task:
     2. Pick the 3 to 5 facts that best argue against buying.
     3. At least one point must answer the bull's strongest point.
     4. Rate the case against from 1 to 10.
-    OUTPUT: The points and the strength.
-    GUARDRAILS: Only facts from the fact sheet. Max 25 words per point.
+    OUTPUT: The points and the strength in the required format.
+    GUARDRAILS: Only facts and numbers from the fact sheet. Max 25 words per point.
+    No share amounts, no prices to trade at, no other stocks.
   expected_output: >
     3 to 5 short points against buying, each citing a fact, and a strength from 1 to 10.
   agent: bear
@@ -59,8 +65,9 @@ judge_task:
        Otherwise choose HOLD.
     3. Give a confidence from 0 to 1. Use below 0.6 when unsure.
     4. Give 2 to 4 short reasons that cite facts, and name the biggest risk.
-    OUTPUT: Action, confidence, reasons and main risk.
-    GUARDRAILS: Never SELL if we hold 0 shares. Do not choose share amounts or prices.
+    OUTPUT: Action, confidence, reasons and main risk in the required format.
+    GUARDRAILS: Never SELL if we hold 0 shares. Only numbers from the fact sheet.
+    No share amounts, no prices to trade at, no other stocks.
   expected_output: >
     An action (BUY, SELL or HOLD), a confidence from 0 to 1, 2 to 4 reasons, and the main risk.
   agent: judge

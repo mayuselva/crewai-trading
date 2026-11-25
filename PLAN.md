@@ -22,8 +22,8 @@
 |---|---|---|---|
 | 1 | First Agent, Task, Crew | ✅ Done (approved 2026-11-23) | `levels/level1_hello_crew.py`; mock mode via `MockLLM` (BaseLLM subclass); 10 tests pass |
 | 2 | Tools (`@tool`) | ✅ Done (approved 2026-11-23) | `tools/market_tools.py`, `safety/sanitize.py`, `levels/level2_tools.py`; news source in settings; 37 tests pass |
-| 3 | Multi-agent sequential crew + YAML | ✅ Done (waiting for approval) | `config/agents.yaml`, `config/tasks.yaml`, `crew.py` (@CrewBase TradingCrew), `main.py`; 50 tests pass |
-| 4 | `output_pydantic` + guardrails | ⬜ Not started | |
+| 3 | Multi-agent sequential crew + YAML | ✅ Done (approved 2026-11-24) | `config/agents.yaml`, `config/tasks.yaml`, `crew.py` (@CrewBase TradingCrew), `main.py`; 50 tests pass |
+| 4 | `output_pydantic` + guardrails | ✅ Done (waiting for approval) | `models.py`, `guardrails.py`, `safety/fact_check.py`; typed tasks; `safe_decision()` → HOLD on failure; 82 tests pass |
 | 5 | Risk Reviewer, ConditionalTask, BaseTool, paper trading | ⬜ Not started | |
 | 6 | Flows | ⬜ Not started | |
 | 7 | Save credits | ⬜ Not started | |
@@ -31,16 +31,17 @@
 
 Status values: ⬜ Not started · 🟡 In progress · ✅ Done.
 
-**Current level:** 3
-**Waiting for user approval of:** Level 3
-**Last session summary:** 2026-11-24 — Built Level 3. Prompts in `config/agents.yaml` + `config/tasks.yaml` (5-part task template, NEWS rule in every backstory). `crew.py`: `@CrewBase TradingCrew(ticker, mode, verbose)` with 4 `@agent`s, 4 `@task`s, `Process.sequential`, `context` wiring; `run_committee()`. `main.py` + `__main__.py`: `python -m trading_crew run AAPL [--mode mock|dry_run] [--quiet]`. Shared helpers instead of copies: `mock_answer(name)` (canned answers in `tests/fixtures/mock_answers/<agent>.txt`), `market_tool_mock_steps()`, `make_llm(mode, agent_name, ...)` + `model_for()` (per-agent model via `llm.agent_models` in settings). Fixed MockLLM reading 'Observation:' from CrewAI's own instructions (now assistant messages only) and silenced its token-count warning. 50 offline tests pass.
-**Next step:** After user approval, build Level 4 (`output_pydantic`, guardrails, `models.py`, `safety/fact_check.py`).
-**OpenAI tokens used so far (approx):** 0
+**Current level:** 4
+**Waiting for user approval of:** Level 4
+**Last session summary:** 2026-11-24 — Built Level 4. `models.py` (Action, PriceFacts, FactSheet, Case, Decision + `Decision.hold()`). `guardrails.py`: `parse_output()` (CrewAI leaves `output.pydantic` empty while guardrails run, so it reads the first JSON object in raw text), `fact_sheet_guardrail` (Python fills ALL numbers, ticker and headlines; AI only writes the summary), `case_guardrail`, `decision_guardrail` (SELL with 0 shares → HOLD, confidence < 0.6 → HOLD, fixed in code). `safety/fact_check.py`: invented numbers (1% / 0.5 tolerance; always allowed 0–10, 14, 20, 50, 100) + banned content (share quantity, trade price, other known tickers). Every task: `output_pydantic` + `guardrail` + `guardrail_max_retries=1`. `crew.safe_decision()` turns any failure into HOLD (CrewAI raises after the last retry). `market_tools`: `PriceFacts` (rounded) + `lru_cache` on fetches (tools and guardrails share one fetch per run). Mock answers are now JSON. 82 offline tests pass.
+**Next step:** Suggested: user does ONE `dry_run` (one ticker) to check a real AI fits the shapes and passes the guardrails. Then, after approval, Level 5 (risk reviewer, ConditionalTask, BaseTool, limits, order gate, kill switch, broker, YES confirmation).
+**OpenAI tokens used so far (approx):** one user dry_run on NVDA in Level 3 (token count not reported yet)
 **Open issues / decisions:**
 - User preference: test with mock only; no real OpenAI calls unless the user asks. Keep the structure simple (fewest files).
-- Mock mode = `MockLLM` (subclass of CrewAI `BaseLLM`). Mock still fetches REAL market data (free); only the AI is fake. Bull/bear/judge mock answers are generic canned text (clearly labelled), judge = HOLD. Level 4 needs mock answers in JSON shape for `output_pydantic`.
+- Mock mode = `MockLLM` (subclass of CrewAI `BaseLLM`). Mock still fetches REAL market data (free); only the AI is fake.
+- `KNOWN_SYMBOLS` in `safety/fact_check.py` and `MIN_CONFIDENCE_TO_TRADE` in `guardrails.py` are temporary homes: Level 5 moves them to `safety/limits.py`.
 - `current_shares` is 0 until the broker exists (Level 5).
-- Prices always from yfinance (Finnhub free plan has no price history). News source: `finnhub` (default) | `yfinance` | `none`. Finnhub "company news" also returns some general market headlines.
+- Prices always from yfinance. News source: `finnhub` (default) | `yfinance` | `none`. Finnhub "company news" includes some general market headlines. Sanitizer drops headlines containing "buy now" (some are innocent; safe by design).
 - Modes so far: `mock` (default) and `dry_run` (real AI). `paper` arrives in Level 5.
 - CrewAI telemetry/tracing is turned off by default in `settings.load_env()`.
 ---
