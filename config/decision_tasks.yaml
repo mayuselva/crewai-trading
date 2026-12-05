@@ -1,0 +1,52 @@
+# Tasks of the DecisionCrew (crew.py): judge -> risk review. Tasks = WHAT.
+# Each description has 5 parts: CONTEXT, INPUTS, STEPS, OUTPUT, GUARDRAILS.
+# The answer format (JSON fields) is added by CrewAI from output_pydantic in crew.py.
+# The Flow (flow.py) passes the research results in as text inputs.
+# Placeholders: {ticker} {current_shares} {fact_sheet} {bull_case} {bear_case} {reviewer_feedback}.
+# Do not write any other curly braces here.
+
+judge_task:
+  description: >
+    CONTEXT: You make the final call for a paper-trading practice fund. Protecting money comes first.
+    INPUTS: Shares we currently hold of {ticker}: {current_shares}.
+    FACT SHEET:
+    {fact_sheet}
+    BULL CASE:
+    {bull_case}
+    BEAR CASE:
+    {bear_case}
+    RISK REVIEWER FEEDBACK on your previous decision (None on the first try): {reviewer_feedback}
+    STEPS:
+    1. Compare the bull and bear cases. Which points rest on stronger facts?
+    2. Choose BUY only if the evidence clearly favours buying.
+       Choose SELL only if we hold shares and the evidence clearly favours selling.
+       Otherwise choose HOLD.
+    3. Give a confidence from 0 to 1. Use below 0.6 when unsure.
+    4. Give 2 to 4 short reasons that cite facts, and name the biggest risk.
+    5. If there is reviewer feedback, address it in your reasons.
+    OUTPUT: Action, confidence, reasons and main risk in the required format.
+    GUARDRAILS: Never SELL if we hold 0 shares. Only numbers from the fact sheet.
+    No share amounts, no prices to trade at, no other stocks.
+  expected_output: >
+    An action (BUY, SELL or HOLD), a confidence from 0 to 1, 2 to 4 reasons, and the main risk.
+  agent: judge
+
+# Runs ONLY when the judge says BUY or SELL (a ConditionalTask in crew.py). HOLD = skipped.
+risk_review_task:
+  description: >
+    CONTEXT: You are the last check before a paper-trading order for {ticker}. Avoiding mistakes comes first.
+    INPUTS: The judge's decision (previous task). Shares we currently hold: {current_shares}.
+    FACT SHEET:
+    {fact_sheet}
+    STEPS:
+    1. Call check_risk_rules with the judge's action and confidence.
+    2. Check that the judge's reasons match the fact sheet.
+    3. Approve only if the tool says No problems and the reasons match the facts.
+       Otherwise reject, list the problems, and give the judge one sentence of feedback.
+    OUTPUT: approved, issues and one sentence of feedback for the judge, in the required format.
+    GUARDRAILS: You can only approve or reject. Never change the action.
+    No share amounts, no prices to trade at, no other stocks.
+  expected_output: >
+    approved (true or false), a list of issues (empty if none) and short feedback for the judge.
+  agent: risk_reviewer
+  context: [judge_task]

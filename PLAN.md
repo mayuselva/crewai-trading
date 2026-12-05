@@ -24,26 +24,27 @@
 | 2 | Tools (`@tool`) | ✅ Done (approved 2026-11-23) | `tools/market_tools.py`, `safety/sanitize.py`, `levels/level2_tools.py`; news source in settings; 37 tests pass |
 | 3 | Multi-agent sequential crew + YAML | ✅ Done (approved 2026-11-24) | `config/agents.yaml`, `config/tasks.yaml`, `crew.py` (@CrewBase TradingCrew), `main.py`; 50 tests pass |
 | 4 | `output_pydantic` + guardrails | ✅ Done (approved 2026-11-25) | `models.py`, `guardrails.py`, `safety/fact_check.py`; typed tasks; failure → HOLD; 82 tests pass |
-| 5 | Risk Reviewer, ConditionalTask, BaseTool, paper trading | ✅ Done (waiting for approval) | `risk.py`, `broker.py`, `tools/risk_tools.py`, `safety/limits.py`, `safety/order_gate.py` (+ kill switch); 139 tests pass |
-| 6 | Flows | ⬜ Not started | |
+| 5 | Risk Reviewer, ConditionalTask, BaseTool, paper trading | ✅ Done (approved 2026-11-25) | `risk.py`, `broker.py`, `tools/risk_tools.py`, `safety/limits.py`, `safety/order_gate.py` (+ kill switch); 139 tests pass |
+| 6 | Flows | ✅ Done (waiting for approval) | `flow.py` (TradingFlow), `journal.py` (audit log), crew split into ResearchCrew + DecisionCrew; 155 tests pass |
 | 7 | Save credits | ⬜ Not started | |
 | 8 | Measure results | ⬜ Not started | |
 
 Status values: ⬜ Not started · 🟡 In progress · ✅ Done.
 
-**Current level:** 5
-**Waiting for user approval of:** Level 5
-**Last session summary:** 2026-11-25 — Built Level 5. 5th agent `risk_reviewer` (YAML) with `RiskRulesTool` (`BaseTool`; ticker + broker fixed in the constructor, AI gives only action + confidence). `risk_review_task` is a `ConditionalTask` (`judge_wants_to_trade`): skipped after HOLD (CrewAI adds an empty output; the crew's final answer stays the judge's). `review_guardrail` (shape only: reviewer can only veto). `risk.py`: `shares_to_buy`, `make_order_plan` (BUY sized by Python; SELL = all held), `check_risk_rules` (whitelist, action, qty>0, confidence ≥0.6, price ≥$5, order value, cash, 10% position, 50% invested, SELL ≤ held, trades/day, one order per ticker per day via `client_order_id` TICKER-YYYYMMDD (NY date), daily loss 2%, drawdown 10%, market open), `plan_trade` (judge BUY/SELL AND reviewer approved AND no problems). `safety/limits.py`: hard constants + `current_limits()` (settings `risk:` can only make stricter; settings.yaml sets max order $2,000) + `require_paper_env()`. `safety/order_gate.submit_if_safe()`: kill switch → paper env + `broker.is_paper` → drawdown (turns kill switch on) → fresh risk rules → typed YES → `broker.submit_order` (any error → no order). Kill switch merged into order_gate.py (fewer files): `KILL_SWITCH` file or `TRADING_ENABLED=false`; CLI `kill` / `unkill` (YES). `broker.py`: `Broker` Protocol, `FakeBroker` ($100k in memory), `AlpacaPaperBroker` (`paper=True` hard-coded, refuses unless ALPACA_PAPER=true), `make_broker(mode)`. Modes: mock (fake AI + FakeBroker, full order path incl. YES), dry_run (real AI + FakeBroker, prints "Would BUY ...", never asks), paper (real AI + Alpaca). `--mock-buy` (mock or paper, not dry_run): fake AI whose judge says BUY (0 tokens); with paper it places a real paper order on Alpaca for demos (all checks + YES still apply). main.py refuses to start unless ALPACA_PAPER=true. alpaca-py 0.45 installed. 139 offline tests pass + 1 live test (`pytest -m live -s`).
-**Next step:** User reviews Level 5. Optional (user runs it): add Alpaca paper keys to .env, `pytest -m live -s` (free, reads only), then one `--mode paper` run while the US market is open (about 1:30–8:00 am Sydney time). After approval: Level 6 (Flows + audit log).
+**Current level:** 6
+**Waiting for user approval of:** Level 6
+**Last session summary:** 2026-11-25 — Built Level 6. `crew.py` split into `ResearchCrew` (analyst → bull → bear, tasks in `config/research_tasks.yaml`) and `DecisionCrew` (judge → ConditionalTask risk review, tasks in `config/decision_tasks.yaml`); `config/tasks.yaml` removed because @CrewBase links EVERY task in its file to an agent of that crew. Shared helpers in `_CommitteeCrew` (no `super()` in @CrewBase subclasses: the decorator wraps the class). The DecisionCrew gets the research as text inputs (`FactSheet.as_prompt_text()`, `Case.as_prompt_text()`; braces removed with `sanitize.clean_text` because CrewAI reads braces as placeholders; news stays in NEWS markers) plus `{reviewer_feedback}`. `flow.py`: `TradingFlow(Flow[TradeState])` (Flow is a Pydantic model: broker/confirm are excluded fields): `@start research` → `@listen(or_(research, "try_again")) decide` → `@router(decide, emit=[...]) check` (plain Python: hold / try_again only after a reviewer veto, max 2 judge attempts / trade via `plan_trade`) → `place_trade` (order gate + YES; dry_run plans only) or `skip_trade` → `save_result`. Any failure → HOLD; ConfigError/DataError still reach the user. `journal.py`: append-only `logs/audit.jsonl` (UTC time + run_id on every line; steps run_started, research, decide, check, run_finished, *_failed). JSONL only, no SQLite (fewer files). main.py now runs the flow, shows answers before the YES question, prints the run id; new `plot` command (Flow diagram in the browser). `suppress_flow_events` with --quiet. 155 offline tests pass.
+**Next step:** User reviews Level 6 (`python -m trading_crew run AAPL --mock-buy`, then look at logs/audit.jsonl; `python -m trading_crew plot`). After approval: Level 7 (save credits).
 **OpenAI tokens used so far (approx):** one user dry_run on NVDA in Level 3 (token count not reported yet)
 **Open issues / decisions:**
 - User preference: test with mock only; no real OpenAI calls unless the user asks. Keep the structure simple (fewest files).
 - Mock mode = `MockLLM` (subclass of CrewAI `BaseLLM`). Mock still fetches REAL market data (free); only the AI is fake.
-- Kill switch lives in `safety/order_gate.py` (not a separate kill_switch.py) to keep fewer files. "3 errors in one run → kill switch" needs the multi-ticker Flow: Level 6.
+- Kill switch lives in `safety/order_gate.py` (not a separate kill_switch.py) to keep fewer files. "3 errors in one run → kill switch" needs a multi-ticker run: not built yet (one ticker per run so far).
 - `current_shares` now comes from the broker. FakeBroker resets every run (in memory), so mock runs always start with $100,000 and 0 shares.
 - Prices always from yfinance. News source: `finnhub` (default) | `yfinance` | `none`. Finnhub "company news" includes some general market headlines. Sanitizer drops headlines containing "buy now" (some are innocent; safe by design).
 - `risk.require_market_open` in settings.yaml (default true) is the ONE setting that can loosen a rule: added 2026-11-25 at the user's explicit request so paper test orders can be placed while the US market is closed (Alpaca queues them). Keep it true by default.
-- Modes: `mock` (default), `dry_run` (real AI, no orders), `paper` (real AI + Alpaca paper, YES required). Audit log (`logs/audit.jsonl`) is Level 6.
+- Modes: `mock` (default), `dry_run` (real AI, no orders), `paper` (real AI + Alpaca paper, YES required). Every run is in `logs/audit.jsonl` (git-ignored). The judge only retries after a reviewer veto (a Python rule failure like 'market closed' would not change by asking again).
+- The Level 5 commit has `require_market_open: false` in settings.yaml (user's testing). The safe default is `true`; remind the user before the next commit.
 - CrewAI telemetry/tracing is turned off by default in `settings.load_env()`.
 ---
 
@@ -160,7 +161,8 @@ crewai-trading/
 ├── .env.example / .env            # .env is git-ignored
 ├── config/
 │   ├── agents.yaml                # role / goal / backstory per agent      (Level 3)
-│   ├── tasks.yaml                 # step-by-step instructions per task     (Level 3)
+│   ├── research_tasks.yaml        # tasks of the ResearchCrew (Level 3; split in Level 6)
+│   ├── decision_tasks.yaml        # tasks of the DecisionCrew (Level 6)
 │   └── settings.yaml              # models, tickers, risk limits           (Level 3+)
 ├── src/trading_crew/
 │   ├── main.py                    # entry point: python -m trading_crew run AAPL
@@ -178,7 +180,7 @@ crewai-trading/
 │   │   └── order_gate.py          # ONLY path to the broker + kill switch  (Level 5)
 │   ├── broker.py                  # Alpaca paper broker + fake broker      (Level 5)
 │   ├── flow.py                    # TradingFlow                            (Level 6)
-│   ├── journal.py                 # save every decision (SQLite + JSONL)   (Level 6)
+│   ├── journal.py                 # append-only audit log, logs/audit.jsonl (Level 6)
 │   └── evaluate.py                # profit/loss report                     (Level 8)
 ├── levels/                        # tiny standalone scripts for Levels 1–2 (learning only)
 │   ├── level1_hello_crew.py

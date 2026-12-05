@@ -62,17 +62,17 @@ When unsure about a CrewAI API name (`ConditionalTask`, task `guardrail`, `@rout
 
 ## 7. Project layout (summary; full version in PLAN.md section 3)
 ```
-config/          agents.yaml, tasks.yaml, settings.yaml   (prompts + settings, no code)
+config/          agents.yaml, research_tasks.yaml, decision_tasks.yaml, settings.yaml (no code)
 src/trading_crew/
   main.py        entry point
   models.py      Pydantic types
   tools/         CrewAI tools (@tool, BaseTool)
-  crew.py        @CrewBase crews
+  crew.py        @CrewBase crews: ResearchCrew + DecisionCrew
   guardrails.py  task guardrails
   risk.py        plain Python risk rules + share count
   broker.py      Alpaca paper broker + FakeBroker
   flow.py        TradingFlow
-  journal.py     decision log (SQLite + JSONL)
+  journal.py     append-only audit log (logs/audit.jsonl)
   evaluate.py    profit/loss report
 levels/          small learning scripts for Levels 1–2
 tests/           pytest tests + fixtures (fake data, fake AI answers)
@@ -93,12 +93,13 @@ python -m trading_crew run AAPL --mode paper     # real AI + Alpaca paper (asks 
 python -m trading_crew run AAPL --mode paper --mock-buy  # FAKE AI says BUY + Alpaca paper (demo, asks YES)
 python -m trading_crew kill                      # kill switch ON (blocks all orders)
 python -m trading_crew unkill                    # kill switch OFF (asks YES)
+python -m trading_crew plot                      # draw the Flow as a web page (free)
 pytest                                           # all tests (offline, free)
 pytest -m live -s                                # manual check of Alpaca keys (reads only)
 ```
 (Commands appear as the levels are built. Update this section if they change.)
 
-## 9. Writing prompts (agents.yaml / tasks.yaml)
+## 9. Writing prompts (agents.yaml / *_tasks.yaml, one tasks file per crew)
 - Agent = who: `role`, `goal`, `backstory`.
 - Task = what, in 5 parts: **CONTEXT → INPUTS → STEPS → OUTPUT → GUARDRAILS**.
 - Every AI task has `output_pydantic`.

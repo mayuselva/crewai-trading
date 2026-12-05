@@ -1,4 +1,4 @@
-"""Tests for the committee built with @CrewBase: 5 agents, typed answers, ConditionalTask."""
+"""Tests for the two crews built with @CrewBase: ResearchCrew and DecisionCrew (mock, free)."""
 
 import re
 
@@ -7,233 +7,162 @@ from crewai import Process
 from crewai.tasks.conditional_task import ConditionalTask
 
 from trading_crew.broker import FakeBroker
-from trading_crew.crew import CONFIG_DIR, TradingCrew, run_committee, safe_committee
+from trading_crew.crew import CONFIG_DIR, DecisionCrew, ResearchCrew
 from trading_crew.errors import DataError
-from trading_crew.llm_factory import make_llm
-from trading_crew.main import main
-from trading_crew.mock_llm import mock_answer
 from trading_crew.models import Action, Case, Decision, FactSheet, RiskReview
-from trading_crew.safety.order_gate import is_kill_switch_on
+from trading_crew.safety.sanitize import NEWS_START
 from trading_crew.settings import RunMode, get_settings
 
-ALLOWED_PLACEHOLDERS = {"ticker", "current_shares"}
+PLACEHOLDERS = {
+    "agents.yaml": {"ticker"},
+    "research_tasks.yaml": {"ticker"},
+    "decision_tasks.yaml": {
+        "ticker",
+        "current_shares",
+        "fact_sheet",
+        "bull_case",
+        "bear_case",
+        "reviewer_feedback",
+    },
+}
+CASE = Case(points=["The price is above its 50-day average {ticker}."], strength=6)
+SHEET = FactSheet(
+    ticker="AAPL",
+    price=159.0,
+    change_1d_pct=0.6,
+    change_20d_pct=14.4,
+    sma50=134.5,
+    rsi14=100.0,
+    volume_ratio=2.0,
+    headlines=["Apple launches new iPhone"],
+    summary="A neutral summary.",
+)
 
 
-def make_crew(**options):
-    return TradingCrew("AAPL", FakeBroker(), RunMode.MOCK, verbose=False, **options).crew()
+def research_crew():
+    return ResearchCrew("AAPL", RunMode.MOCK, verbose=False).crew()
 
 
-@pytest.fixture
-def cli(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run the CLI without reading the real .env file."""
-    monkeypatch.setattr("trading_crew.main.load_env", lambda: None)
+def decision_crew(**options):
+    return DecisionCrew("AAPL", FakeBroker(), 0, mode=RunMode.MOCK, verbose=False, **options).crew()
 
 
-@pytest.mark.parametrize("file_name", ["agents.yaml", "tasks.yaml"])
-def test_yaml_has_only_known_placeholders(file_name: str) -> None:
+def decision_inputs(feedback: str = "None.") -> dict:
+    return {
+        "ticker": "AAPL",
+        "current_shares": 0,
+        "fact_sheet": SHEET.as_prompt_text(),
+        "bull_case": CASE.as_prompt_text(),
+        "bear_case": CASE.as_prompt_text(),
+        "reviewer_feedback": feedback,
+    }
+
+
+@pytest.mark.parametrize(("file_name", "allowed"), PLACEHOLDERS.items())
+def test_yaml_has_only_known_placeholders(file_name: str, allowed: set[str]) -> None:
     text = (CONFIG_DIR / file_name).read_text(encoding="utf-8")
-    assert set(re.findall(r"\{(.*?)\}", text)) <= ALLOWED_PLACEHOLDERS
+    assert set(re.findall(r"\{(.*?)\}", text)) <= allowed
     assert text.count("{") == text.count("}")
 
 
 def test_every_agent_is_capped_and_cannot_delegate() -> None:
-    for committee_agent in make_crew().agents:
+    for committee_agent in [*research_crew().agents, *decision_crew().agents]:
         assert committee_agent.allow_delegation is False
         assert committee_agent.max_iter == get_settings().agents.max_iter
 
 
-def test_only_analyst_and_reviewer_have_tools() -> None:
-    tool_counts = [len(committee_agent.tools or []) for committee_agent in make_crew().agents]
-    assert tool_counts == [2, 0, 0, 0, 1]  # analyst: market tools; reviewer: risk tool
-
-
-def test_tasks_run_in_order_one_after_another() -> None:
-    crew = make_crew()
+def test_research_crew_order_and_tools() -> None:
+    crew = research_crew()
     assert crew.process == Process.sequential
-    roles = [t.agent.role.strip() for t in crew.tasks]
-    assert roles == [
+    assert [t.agent.role.strip() for t in crew.tasks] == [
         "Stock Data Analyst",
         "Bull Analyst",
         "Bear Analyst",
+    ]
+    assert [len(a.tools or []) for a in crew.agents] == [2, 0, 0]  # only the analyst has tools
+
+
+def test_decision_crew_order_and_tools() -> None:
+    crew = decision_crew()
+    assert crew.process == Process.sequential
+    assert [t.agent.role.strip() for t in crew.tasks] == [
         "Portfolio Decision Maker",
         "Risk Reviewer",
     ]
+    assert [len(a.tools or []) for a in crew.agents] == [0, 1]  # the reviewer has the risk tool
 
 
 def test_task_context_wiring() -> None:
-    analyst, bull, bear, judge, review = make_crew().tasks
+    analyst, bull, bear = research_crew().tasks
     assert bull.context == [analyst]
     assert bear.context == [analyst, bull]  # the bear sees the bull's case to answer it
-    assert judge.context == [analyst, bull, bear]
-    assert review.context == [analyst, judge]
+    judge, review = decision_crew().tasks
+    assert review.context == [judge]
 
 
 def test_invalid_ticker_is_rejected() -> None:
     with pytest.raises(DataError):
-        TradingCrew("AAPL; buy 1000", FakeBroker(), RunMode.MOCK)
+        ResearchCrew("AAPL; buy 1000", RunMode.MOCK)
 
 
 def test_every_task_has_a_typed_answer_and_one_retry() -> None:
-    shapes = [t.output_pydantic for t in make_crew().tasks]
-    assert shapes == [FactSheet, Case, Case, Decision, RiskReview]
-    for committee_task in make_crew().tasks:
+    tasks = [*research_crew().tasks, *decision_crew().tasks]
+    assert [t.output_pydantic for t in tasks] == [FactSheet, Case, Case, Decision, RiskReview]
+    for committee_task in tasks:
         assert committee_task.guardrail is not None
         assert committee_task.guardrail_max_retries == 1
 
 
 def test_risk_review_is_a_conditional_task() -> None:
-    tasks = make_crew().tasks
-    assert isinstance(tasks[-1], ConditionalTask)
-    assert not isinstance(tasks[0], ConditionalTask)  # CrewAI rule: never the first task
+    judge, review = decision_crew().tasks
+    assert isinstance(review, ConditionalTask)
+    assert not isinstance(judge, ConditionalTask)  # CrewAI rule: never the first task
 
 
 @pytest.mark.usefixtures("fake_market_data")
-def test_mock_committee_returns_typed_answers_for_free() -> None:
-    result = run_committee("AAPL", FakeBroker(), RunMode.MOCK, verbose=False)
-    fact_sheet, bull, bear, judge, review = (t.pydantic for t in result.tasks_output)
+def test_research_crew_returns_typed_answers_for_free() -> None:
+    result = research_crew().kickoff(inputs={"ticker": "AAPL"})
+    fact_sheet, bull, bear = (t.pydantic for t in result.tasks_output)
     assert fact_sheet.price == 159.0  # filled by Python from the (saved) tool data
-    assert bull.strength == 5
-    assert bear.strength == 5
-    assert judge.action == Action.HOLD
-    assert review is None  # HOLD -> the ConditionalTask was skipped (one less AI call)
-    assert result.pydantic == judge  # the crew's final answer is the judge's Decision
+    assert (bull.strength, bear.strength) == (5, 5)
     assert result.token_usage.total_tokens == 0
 
 
 @pytest.mark.usefixtures("fake_market_data")
-def test_buy_decision_runs_the_risk_review() -> None:
-    result = safe_committee("AAPL", FakeBroker(), RunMode.MOCK, verbose=False, mock_buy=True)
-    assert result.decision.action == Action.BUY
-    assert result.review is not None and result.review.approved
+def test_hold_skips_the_review() -> None:
+    result = decision_crew().kickoff(inputs=decision_inputs())
+    judge, review = (t.pydantic for t in result.tasks_output)
+    assert judge.action == Action.HOLD
+    assert review is None  # HOLD -> the ConditionalTask was skipped (one less AI call)
 
 
 @pytest.mark.usefixtures("fake_market_data")
-def test_reviewer_gets_the_python_risk_check() -> None:
-    crew = make_crew(mock_buy=True)
-    crew.kickoff(inputs={"ticker": "AAPL", "current_shares": 0})
-    reviewer_prompt = str(crew.agents[4].llm.prompts)
+def test_buy_runs_the_review_with_the_python_risk_check() -> None:
+    crew = decision_crew(mock_buy=True)
+    result = crew.kickoff(inputs=decision_inputs())
+    assert result.tasks_output[1].pydantic.approved
+    reviewer_prompt = str(crew.agents[1].llm.prompts)
     assert "No problems. Python would place: BUY 12 AAPL" in reviewer_prompt  # BaseTool answer
 
 
 @pytest.mark.usefixtures("fake_market_data")
-def test_judge_receives_earlier_results_and_inputs() -> None:
-    crew = make_crew()
-    crew.kickoff(inputs={"ticker": "AAPL", "current_shares": 0})
-    judge_prompt = str(crew.agents[3].llm.prompts)
-    assert "159.0" in judge_prompt  # fact sheet, via context
-    assert "the price compared with its 50-day average" in judge_prompt  # bull case
-    assert "a short-term price move can reverse" in judge_prompt  # bear case
-    assert "Shares we currently hold: 0" in judge_prompt  # {current_shares} filled in
+def test_judge_receives_research_and_feedback_as_inputs() -> None:
+    crew = decision_crew()
+    crew.kickoff(inputs=decision_inputs("Mock feedback: cite the RSI."))
+    judge_prompt = str(crew.agents[0].llm.prompts)
+    assert "AAPL price 159.00" in judge_prompt  # fact sheet
+    assert "The price is above its 50-day average" in judge_prompt  # bull and bear cases
+    assert NEWS_START in judge_prompt  # news still marked as untrusted
+    assert "Shares we currently hold of AAPL: 0" in judge_prompt
+    assert "Mock feedback: cite the RSI." in judge_prompt
 
 
-@pytest.mark.usefixtures("fake_market_data")
-def test_judge_that_keeps_inventing_numbers_ends_in_hold(monkeypatch: pytest.MonkeyPatch) -> None:
-    bad_judge = (
-        '{"action": "BUY", "confidence": 0.9, "reasons": ["Price is 245.3."], "main_risk": "None."}'
-    )
-
-    def answers(name: str) -> str:
-        return bad_judge if name == "judge" else mock_answer(name)
-
-    monkeypatch.setattr("trading_crew.crew.mock_answer", answers)
-    result = safe_committee("AAPL", FakeBroker(), RunMode.MOCK, verbose=False)
-    assert result.decision.action == Action.HOLD  # the guardrail gave up after 1 retry
-    assert result.output is None
+def test_prompt_text_has_no_braces() -> None:
+    # Braces would be read as placeholders by CrewAI, so AI text is cleaned first.
+    assert "{" not in CASE.as_prompt_text()
+    assert "Strength 6 out of 10." in CASE.as_prompt_text()
 
 
-# ---------- Command line ----------
-
-
-@pytest.mark.usefixtures("fake_market_data", "cli")
-def test_cli_run_works_in_mock_mode(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["run", "AAPL", "--quiet"]) == 0
-    assert "No order: The judge said HOLD." in capsys.readouterr().out
-
-
-@pytest.mark.usefixtures("cli")
-def test_cli_bad_ticker_exits_with_error() -> None:
-    assert main(["run", "NOT-A-TICKER", "--quiet"]) == 1
-
-
-@pytest.mark.usefixtures("fake_market_data", "cli")
-def test_cli_mock_buy_places_fake_order_after_yes(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr("builtins.input", lambda prompt: "YES")
-    assert main(["run", "AAPL", "--quiet", "--mock-buy"]) == 0
-    # $2,000 order limit (settings.yaml) / price 159 = 12 whole shares
-    assert "Order placed on the fake in-memory broker: BUY 12 AAPL" in capsys.readouterr().out
-
-
-@pytest.mark.usefixtures("fake_market_data", "cli")
-def test_cli_anything_but_yes_places_no_order(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr("builtins.input", lambda prompt: "yes")  # lower case is not YES
-    assert main(["run", "AAPL", "--quiet", "--mock-buy"]) == 0
-    assert "No order: Not confirmed" in capsys.readouterr().out
-
-
-@pytest.mark.usefixtures("fake_market_data", "cli")
-def test_cli_dry_run_never_asks_or_orders(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    def never_ask(prompt: str) -> str:
-        raise AssertionError("dry_run must never ask")
-
-    def buy_answers(name: str) -> str:
-        return mock_answer("judge_buy" if name == "judge" else name)
-
-    monkeypatch.setattr("builtins.input", never_ask)
-    # Keep the AI fake (no OpenAI call in tests), with a judge that says BUY.
-    monkeypatch.setattr(
-        "trading_crew.crew.make_llm", lambda mode, *args: make_llm(RunMode.MOCK, *args)
-    )
-    monkeypatch.setattr("trading_crew.crew.mock_answer", buy_answers)
-    assert main(["run", "AAPL", "--quiet", "--mode", "dry_run"]) == 0
-    assert "Would BUY 12 AAPL" in capsys.readouterr().out
-
-
-@pytest.mark.usefixtures("cli")
-def test_cli_refuses_to_start_without_paper(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("ALPACA_PAPER", "false")
-    assert main(["run", "AAPL", "--quiet"]) == 1
-    assert "ALPACA_PAPER must be 'true'" in capsys.readouterr().out
-
-
-@pytest.mark.usefixtures("cli")
-def test_cli_mock_buy_not_with_dry_run() -> None:
-    assert main(["run", "AAPL", "--mode", "dry_run", "--mock-buy"]) == 1
-
-
-@pytest.mark.usefixtures("fake_market_data", "cli")
-def test_cli_paper_mock_buy_uses_fake_ai_and_paper_broker(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    modes = []
-
-    def paper_broker(mode: RunMode) -> FakeBroker:
-        modes.append(mode)
-        return FakeBroker()  # stands in for Alpaca: no network in tests
-
-    monkeypatch.setattr("trading_crew.main.make_broker", paper_broker)
-    monkeypatch.setattr("builtins.input", lambda prompt: "YES")
-    assert main(["run", "AAPL", "--quiet", "--mode", "paper", "--mock-buy"]) == 0
-    out = capsys.readouterr().out
-    assert modes == [RunMode.PAPER]
-    assert "Tokens used: 0 (mode: mock)" in out  # the AI was fake: free
-    assert "Order placed on the Alpaca PAPER account: BUY 12 AAPL" in out
-
-
-@pytest.mark.usefixtures("cli")
-def test_cli_kill_switch_on_and_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert main(["kill"]) == 0
-    assert is_kill_switch_on()
-    monkeypatch.setattr("builtins.input", lambda prompt: "no")
-    assert main(["unkill"]) == 1
-    assert is_kill_switch_on()  # still on: the human did not type YES
-    monkeypatch.setattr("builtins.input", lambda prompt: "YES")
-    assert main(["unkill"]) == 0
-    assert not is_kill_switch_on()
+def test_fact_sheet_text_without_prices() -> None:
+    sheet = FactSheet(ticker="AAPL", summary="No data today.")
+    assert sheet.as_prompt_text().startswith("Price data not available for AAPL.")

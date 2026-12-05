@@ -118,7 +118,8 @@ def test_same_ticker_twice_in_one_day_is_blocked(broker: FakeBroker) -> None:
     assert any("Already placed an order for AAPL" in p for p in problems)
 
 
-def test_market_closed_blocks_trading() -> None:
+def test_market_closed_blocks_trading(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings().risk, "require_market_open", True)  # the safe default
     problems = check_risk_rules(buy_plan(), FakeBroker(market_open=False))
     assert any("The US market is closed" in p for p in problems)
 

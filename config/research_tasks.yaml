@@ -1,0 +1,56 @@
+# Tasks of the ResearchCrew (crew.py): analyst -> bull -> bear. Tasks = WHAT.
+# Each description has 5 parts: CONTEXT, INPUTS, STEPS, OUTPUT, GUARDRAILS.
+# The answer format (JSON fields) is added by CrewAI from output_pydantic in crew.py.
+# `context` lists which earlier task results (in this crew) a task can read.
+# Placeholders: {ticker}. Do not write any other curly braces here.
+
+analyst_task:
+  description: >
+    CONTEXT: You prepare facts for a trading committee.
+    INPUTS: The stock symbol {ticker}.
+    STEPS:
+    1. Call get_price_summary for {ticker}.
+    2. Call get_recent_news for {ticker}.
+    3. Copy the numbers from get_price_summary into the matching fields.
+    4. Copy up to 5 headlines.
+    5. Write a summary of 2 to 3 neutral sentences.
+    OUTPUT: The fact sheet in the required format.
+    GUARDRAILS: Use only numbers from your tools. No opinions, no advice.
+    No share amounts, no prices to trade at, no other stocks.
+  expected_output: >
+    A neutral fact sheet: the price numbers, up to 5 headlines and a short summary.
+  agent: data_analyst
+
+bull_task:
+  description: >
+    CONTEXT: You are on a trading committee for a paper-trading practice fund.
+    INPUTS: The analyst's fact sheet for {ticker} (from the previous task).
+    STEPS:
+    1. Read the fact sheet.
+    2. Pick the 3 to 5 facts that best support buying.
+    3. Write one short point per fact (max 25 words), naming the fact.
+    4. Rate the buy case from 1 (weak) to 10 (very strong).
+    OUTPUT: The points and the strength in the required format.
+    GUARDRAILS: Only facts and numbers from the fact sheet. Never invent numbers or news.
+    No share amounts, no prices to trade at, no other stocks.
+  expected_output: >
+    3 to 5 short buy points, each citing a fact, and a strength from 1 to 10.
+  agent: bull
+  context: [analyst_task]
+
+bear_task:
+  description: >
+    CONTEXT: You are on a trading committee for a paper-trading practice fund.
+    INPUTS: The fact sheet and the bull case for {ticker} (from earlier tasks).
+    STEPS:
+    1. Read both.
+    2. Pick the 3 to 5 facts that best argue against buying.
+    3. At least one point must answer the bull's strongest point.
+    4. Rate the case against from 1 to 10.
+    OUTPUT: The points and the strength in the required format.
+    GUARDRAILS: Only facts and numbers from the fact sheet. Max 25 words per point.
+    No share amounts, no prices to trade at, no other stocks.
+  expected_output: >
+    3 to 5 short points against buying, each citing a fact, and a strength from 1 to 10.
+  agent: bear
+  context: [analyst_task, bull_task]

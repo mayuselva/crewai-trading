@@ -10,6 +10,10 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from trading_crew.safety.sanitize import clean_text, wrap_news
+
+MAX_PROMPT_TEXT_CHARS = 300  # each AI sentence passed on to the next crew is cut to this
+
 
 class Action(StrEnum):
     """The only three things the committee may suggest."""
@@ -54,6 +58,16 @@ class FactSheet(BaseModel):
         description="2-3 neutral sentences. Use only numbers from your tools. No advice.",
     )
 
+    def as_prompt_text(self) -> str:
+        """Short text for the next crew's prompt (numbers from Python, news in NEWS markers)."""
+        numbers = self.model_dump(include=set(PriceFacts.model_fields))
+        if None in numbers.values():
+            prices = f"Price data not available for {self.ticker}."
+        else:
+            prices = PriceFacts(**numbers).as_text(self.ticker)
+        summary = clean_text(self.summary, MAX_PROMPT_TEXT_CHARS)
+        return f"{prices}\n{wrap_news(self.headlines)}\nSummary: {summary}"
+
 
 class Case(BaseModel):
     """The bull's or the bear's argument."""
@@ -62,6 +76,11 @@ class Case(BaseModel):
         min_length=1, max_length=5, description="3 to 5 short points, each citing a fact"
     )
     strength: int = Field(ge=1, le=10, description="How strong the case is, 1 to 10")
+
+    def as_prompt_text(self) -> str:
+        """Short text for the next crew's prompt."""
+        points = "\n".join(f"- {clean_text(p, MAX_PROMPT_TEXT_CHARS)}" for p in self.points)
+        return f"Strength {self.strength} out of 10.\n{points}"
 
 
 class Decision(BaseModel):

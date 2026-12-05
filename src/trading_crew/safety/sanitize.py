@@ -37,13 +37,22 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _SPACES = re.compile(r"\s+")
 
 
-def clean_headline(text: str) -> str:
-    """Remove control characters, links and code, collapse spaces, cut to max length."""
+def clean_text(text: str, max_chars: int) -> str:
+    """Remove control characters, links, code and braces, collapse spaces, cut to max length.
+
+    Also used for text passed from one crew to the next, because CrewAI treats
+    braces in task inputs as placeholders.
+    """
     text = _CONTROL.sub(" ", text)
     text = _URL.sub("", text)
     text = _CODE.sub("", text)
     text = _SPACES.sub(" ", text).strip()
-    return text[:MAX_HEADLINE_CHARS]
+    return text[:max_chars]
+
+
+def clean_headline(text: str) -> str:
+    """A headline, cleaned and cut to MAX_HEADLINE_CHARS."""
+    return clean_text(text, MAX_HEADLINE_CHARS)
 
 
 def is_suspicious(text: str) -> bool:

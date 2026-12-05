@@ -1,22 +1,25 @@
-"""The trading committee: Data Analyst -> Bull -> Bear -> Judge -> (Risk Reviewer).
+"""The trading committee, split into two crews (Level 6):
+
+    ResearchCrew:  Data Analyst -> Bull -> Bear          (runs once per stock)
+    DecisionCrew:  Judge -> (Risk Reviewer)              (can run again after a veto)
+
+The Flow (flow.py) runs them in order and passes the research results to the
+DecisionCrew as text inputs. If the reviewer rejects, only the DecisionCrew runs
+again, so the research is not paid for twice.
 
 Learning notes:
-- @CrewBase marks this class as a crew blueprint. It loads config/agents.yaml and
+- @CrewBase marks a class as a crew blueprint. It loads config/agents.yaml and
   config/tasks.yaml, so prompts live in YAML and code lives here.
 - @agent / @task mark the methods that build each agent and task. CrewAI collects
   them automatically into self.agents and self.tasks (in the order they are written).
 - In tasks.yaml, `agent: bull` links a task to the @agent method named `bull`, and
-  `context: [...]` says which earlier task results the task can read.
+  `context: [...]` says which earlier task results (in the SAME crew) a task can read.
 - Process.sequential = tasks run one after another, like an assembly line.
 - output_pydantic = the answer must fit a typed shape (models.py).
 - guardrail = a Python check on the answer (guardrails.py).
 - ConditionalTask = a task that runs only if a condition on the PREVIOUS task's
-  answer is true. The risk review runs only when the judge says BUY or SELL;
-  after a HOLD it is skipped, which saves one AI call.
+  answer is true. The risk review runs only when the judge says BUY or SELL.
 """
-
-import logging
-from dataclasses import dataclass
 
 from crewai import Agent, BaseLLM, Crew, CrewOutput, Process, Task, TaskOutput
 from crewai.project import CrewBase, agent, crew, task
@@ -24,7 +27,6 @@ from crewai.tasks.conditional_task import ConditionalTask
 from pydantic import BaseModel
 
 from trading_crew.broker import Broker
-from trading_crew.errors import ConfigError, DataError
 from trading_crew.guardrails import (
     MAX_RETRIES,
     Guardrail,
@@ -45,8 +47,6 @@ from trading_crew.tools.market_tools import (
 )
 from trading_crew.tools.risk_tools import RiskRulesTool, risk_tool_mock_steps
 
-logger = logging.getLogger(__name__)
-
 CONFIG_DIR = PROJECT_ROOT / "config"
 
 
@@ -56,30 +56,34 @@ def judge_wants_to_trade(judge_output: TaskOutput) -> bool:
     return isinstance(decision, Decision) and decision.action != Action.HOLD
 
 
-@CrewBase
-class TradingCrew:
-    """Five agents that study one stock and end with a typed Decision (a suggestion only)."""
+def answer_of(output: CrewOutput, shape: type[BaseModel]) -> BaseModel | None:
+    """The first task answer of this type (a skipped task has no answer)."""
+    return next((t.pydantic for t in output.tasks_output if isinstance(t.pydantic, shape)), None)
+
+
+class _CommitteeCrew:
+    """Shared helpers for both crews: one pattern for every agent and task.
+
+    Both crews share agents.yaml; each crew has its own tasks file, because
+    @CrewBase links EVERY task in its file to an agent of that crew.
+    """
 
     agents_config = str(CONFIG_DIR / "agents.yaml")
-    tasks_config = str(CONFIG_DIR / "tasks.yaml")
 
     def __init__(
         self,
         ticker: str,
-        broker: Broker,
         mode: RunMode = RunMode.MOCK,
         verbose: bool = True,
         mock_buy: bool = False,
     ) -> None:
         self.ticker = validate_ticker(ticker)
-        self.broker = broker  # read-only here: the crew never places orders
         self.mode = mode
         self.verbose = verbose
         self.mock_buy = mock_buy  # mock only: the fake judge says BUY (practise for free)
-        self.current_shares = broker.get_shares(self.ticker)
 
     def _build_agent(self, name: str, llm: BaseLLM, tools: list | None = None) -> Agent:
-        """One pattern for every agent: prompts from YAML, same safety limits."""
+        """Prompts from YAML, same safety limits for every agent."""
         return Agent(
             config=self.agents_config[name],
             llm=llm,
@@ -95,13 +99,29 @@ class TradingCrew:
         return make_llm(self.mode, name, mock_answer(answer_file), tool_steps)
 
     def _build_task(self, name: str, shape: type[BaseModel], guardrail: Guardrail) -> Task:
-        """One pattern for every task: instructions from YAML, typed answer, one guardrail."""
+        """Instructions from YAML, a typed answer and one guardrail with one retry."""
         return Task(
             config=self.tasks_config[name],
             output_pydantic=shape,
             guardrail=guardrail,
             guardrail_max_retries=MAX_RETRIES,
         )
+
+    def _sequential_crew(self) -> Crew:
+        """The team: the agents and tasks of this crew, run in order."""
+        return Crew(
+            agents=self.agents,  # type: ignore[attr-defined]  (filled in by @CrewBase)
+            tasks=self.tasks,  # type: ignore[attr-defined]
+            process=Process.sequential,
+            verbose=self.verbose,
+        )
+
+
+@CrewBase
+class ResearchCrew(_CommitteeCrew):
+    """Analyst -> Bull -> Bear: collect the facts and argue both sides."""
+
+    tasks_config = str(CONFIG_DIR / "research_tasks.yaml")
 
     @agent
     def data_analyst(self) -> Agent:
@@ -116,16 +136,6 @@ class TradingCrew:
     def bear(self) -> Agent:
         return self._build_agent("bear", self._llm("bear"))
 
-    @agent
-    def judge(self) -> Agent:
-        return self._build_agent("judge", self._llm("judge"))
-
-    @agent
-    def risk_reviewer(self) -> Agent:
-        llm = self._llm("risk_reviewer", risk_tool_mock_steps())
-        tool = RiskRulesTool(ticker=self.ticker, broker=self.broker)
-        return self._build_agent("risk_reviewer", llm, [tool])
-
     @task
     def analyst_task(self) -> Task:
         return self._build_task("analyst_task", FactSheet, fact_sheet_guardrail(self.ticker))
@@ -137,6 +147,33 @@ class TradingCrew:
     @task
     def bear_task(self) -> Task:
         return self._build_task("bear_task", Case, case_guardrail(self.ticker))
+
+    @crew
+    def crew(self) -> Crew:
+        return self._sequential_crew()
+
+
+@CrewBase
+class DecisionCrew(_CommitteeCrew):
+    """Judge -> Risk Reviewer (the review only runs for BUY or SELL)."""
+
+    tasks_config = str(CONFIG_DIR / "decision_tasks.yaml")
+
+    def __init__(self, ticker: str, broker: Broker, current_shares: int, **options) -> None:
+        # Not super(): @CrewBase replaces this class with a wrapper, which breaks super().
+        _CommitteeCrew.__init__(self, ticker, **options)
+        self.broker = broker  # read-only here: the crew never places orders
+        self.current_shares = current_shares
+
+    @agent
+    def judge(self) -> Agent:
+        return self._build_agent("judge", self._llm("judge"))
+
+    @agent
+    def risk_reviewer(self) -> Agent:
+        llm = self._llm("risk_reviewer", risk_tool_mock_steps())
+        tool = RiskRulesTool(ticker=self.ticker, broker=self.broker)
+        return self._build_agent("risk_reviewer", llm, [tool])
 
     @task
     def judge_task(self) -> Task:
@@ -155,57 +192,4 @@ class TradingCrew:
 
     @crew
     def crew(self) -> Crew:
-        """The team: all agents and tasks above, run in order."""
-        return Crew(
-            agents=self.agents,
-            tasks=self.tasks,
-            process=Process.sequential,
-            verbose=self.verbose,
-        )
-
-
-@dataclass
-class CommitteeResult:
-    """What the committee concluded. `review` is None when the review was skipped."""
-
-    decision: Decision
-    review: RiskReview | None
-    output: CrewOutput | None
-
-
-def _answer_of(output: CrewOutput, shape: type[BaseModel]) -> BaseModel | None:
-    """The first task answer of this type (skipped tasks have no answer)."""
-    return next((t.pydantic for t in output.tasks_output if isinstance(t.pydantic, shape)), None)
-
-
-def run_committee(
-    ticker: str, broker: Broker, mode: RunMode, verbose: bool = True, mock_buy: bool = False
-) -> CrewOutput:
-    """Run the whole committee once for one stock. May raise if a guardrail gives up."""
-    committee = TradingCrew(ticker, broker, mode, verbose, mock_buy)
-    return committee.crew().kickoff(
-        inputs={"ticker": committee.ticker, "current_shares": committee.current_shares}
-    )
-
-
-def safe_committee(
-    ticker: str, broker: Broker, mode: RunMode, verbose: bool = True, mock_buy: bool = False
-) -> CommitteeResult:
-    """Run the committee, but turn ANY failure into HOLD (fail safe).
-
-    Setup problems (no API key, invalid ticker) are still raised so the user can fix them.
-    """
-    try:
-        output = run_committee(ticker, broker, mode, verbose, mock_buy)
-    except (ConfigError, DataError):
-        raise
-    # A failed guardrail, AI error, broker error or timeout must never lead to a trade.
-    except Exception as error:
-        logger.error("Committee failed for %s, holding: %s", ticker, error)
-        hold = Decision.hold(f"The committee failed ({type(error).__name__}), so we hold.")
-        return CommitteeResult(hold, None, None)
-    decision = _answer_of(output, Decision)
-    if not isinstance(decision, Decision):
-        decision = Decision.hold("The judge gave no valid decision, so we hold.")
-    review = _answer_of(output, RiskReview)
-    return CommitteeResult(decision, review if isinstance(review, RiskReview) else None, output)
+        return self._sequential_crew()
