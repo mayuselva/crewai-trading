@@ -12,7 +12,7 @@
 
 **Not real money. Not financial advice.** We use Alpaca **paper trading** (fake money) only.
 
-> Also read **SKILL.md** (coding standards) before writing code. **CLAUDE.md / GEMINI.md** explain how any AI assistant should continue this project.
+> Also read **docs/SKILL.md** (coding standards), **docs/INSTRUCTION.md** (how to work) and **docs/ARCHITECTURE.md** (system design) before writing code. **AGENTS.md** holds the rules for every AI assistant (CLAUDE.md and GEMINI.md import it).
 
 ---
 
@@ -46,6 +46,7 @@ Status values: ⬜ Not started · 🟡 In progress · ✅ Done.
 - Modes: `mock` (default), `dry_run` (real AI, no orders), `paper` (real AI + Alpaca paper, YES required). Every run is in `logs/audit.jsonl` (git-ignored). The judge only retries after a reviewer veto (a Python rule failure like 'market closed' would not change by asking again).
 - The Level 5 commit has `require_market_open: false` in settings.yaml (user's testing). The safe default is `true`; remind the user before the next commit.
 - CrewAI telemetry/tracing is turned off by default in `settings.load_env()`.
+- 2026-12-05 docs reorganised (no code change): README.md, AGENTS.md (the one rules file; CLAUDE.md and GEMINI.md import it with `@AGENTS.md`), docs/SKILL.md (moved from root, now "think like a senior architect"), docs/ARCHITECTURE.md, docs/INSTRUCTION.md.
 ---
 
 ## 0.1 Level Review (show this after every level, then wait for approval)
@@ -155,8 +156,11 @@ Folders are added level by level. This is the end result:
 
 ```
 crewai-trading/
-├── README.md
+├── README.md                      # what it is, setup, commands
+├── AGENTS.md                      # rules for every AI assistant
+├── CLAUDE.md / GEMINI.md          # tool entry points; they import AGENTS.md
 ├── PLAN.md
+├── docs/                          # SKILL.md · ARCHITECTURE.md · INSTRUCTION.md
 ├── pyproject.toml
 ├── .env.example / .env            # .env is git-ignored
 ├── config/
